@@ -14,12 +14,14 @@ case "$ARCH" in
     CLANG_ARCH="x86_64"
     XRAY_ARCHIVE="Xray-macos-64.zip"
     PACKAGE_ARCH="x64"
+    PORTABLE_ARCH="x64"
     ;;
   arm64)
     GOARCH="arm64"
     CLANG_ARCH="arm64"
     XRAY_ARCHIVE="Xray-macos-arm64-v8a.zip"
     PACKAGE_ARCH="arm64"
+    PORTABLE_ARCH="arm64"
     ;;
   *)
     echo "Usage: $0 <amd64|arm64>" >&2
@@ -99,6 +101,21 @@ fi
 EOF
 chmod 755 "$TMP_DIR/scripts/postinstall"
 
+ICONSET_DIR="$TMP_DIR/vless-eevee.iconset"
+mkdir -p "$ICONSET_DIR" "$TRAY_APP/Contents/Resources"
+ICON_SOURCE="$REPO_ROOT/helper/trayapp/assets/about.png"
+sips -z 16 16 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null
+sips -z 32 32 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null
+sips -z 32 32 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null
+sips -z 64 64 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null
+sips -z 128 128 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null
+sips -z 256 256 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null
+sips -z 256 256 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null
+sips -z 512 512 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
+sips -z 512 512 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
+sips -z 1024 1024 "$ICON_SOURCE" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null
+iconutil -c icns -o "$TRAY_APP/Contents/Resources/vless-eevee.icns" "$ICONSET_DIR"
+
 (
   cd "$REPO_ROOT/helper"
   GOOS=darwin GOARCH="$GOARCH" go build \
@@ -111,6 +128,11 @@ chmod 755 "$TMP_DIR/scripts/postinstall"
     -ldflags "-X main.appVersion=$VERSION" \
     -o "$TRAY_APP/Contents/MacOS/tray" .
 )
+(
+  cd "$REPO_ROOT/helper/updater"
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build \
+    -o "$APP_DIR/vless-eevee-updater" .
+)
 cat > "$TRAY_APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -120,6 +142,7 @@ cat > "$TRAY_APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>com.vless.eevee.tray</string>
   <key>CFBundleName</key><string>vless-eevee</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>vless-eevee.icns</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
@@ -141,13 +164,21 @@ cat > "$LAUNCH_AGENT_DIR/com.vless.eevee.tray.plist" <<'PLIST'
 </plist>
 PLIST
 
+XRAY_VERSION="$(curl --fail --silent --show-error --location \
+  https://api.github.com/repos/XTLS/Xray-core/releases/latest |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')"
 curl --fail --location --retry 3 \
   "https://github.com/XTLS/Xray-core/releases/latest/download/$XRAY_ARCHIVE" \
   --output "$TMP_DIR/xray.zip"
 unzip -j -o "$TMP_DIR/xray.zip" xray geoip.dat geosite.dat -d "$APP_DIR"
-chmod 755 "$APP_DIR/helper" "$APP_DIR/xray"
+python3 "$SCRIPT_DIR/download-cores.py" darwin "$GOARCH" "$APP_DIR" \
+  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
+chmod 755 "$APP_DIR/helper" "$APP_DIR/vless-eevee-updater" "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 codesign --force --sign - "$APP_DIR/helper"
+codesign --force --sign - "$APP_DIR/vless-eevee-updater"
 codesign --force --sign - "$APP_DIR/xray"
+codesign --force --sign - "$APP_DIR/sing-box"
+codesign --force --sign - "$APP_DIR/mihomo"
 codesign --force --sign - "$TRAY_APP/Contents/MacOS/tray"
 
 cat > "$HOST_DIR/$HOST_NAME.json" << EOF
@@ -162,6 +193,12 @@ EOF
 
 mkdir -p "$REPO_ROOT/dist"
 OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"
+PORTABLE_DIR="$TMP_DIR/portable"
+mkdir -p "$PORTABLE_DIR/extension"
+cp -a "$APP_DIR/." "$PORTABLE_DIR/"
+cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
+cp "$APP_DIR/components.json" "$REPO_ROOT/dist/components-macos-${GOARCH}.json"
+tar -C "$PORTABLE_DIR" -czf "$REPO_ROOT/dist/vless-eevee.macos.${PORTABLE_ARCH}.portable.tar.gz" .
 pkgbuild \
   --root "$PAYLOAD" \
   --scripts "$TMP_DIR/scripts" \

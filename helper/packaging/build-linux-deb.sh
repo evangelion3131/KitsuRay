@@ -42,12 +42,23 @@ mkdir -p "$APP_DIR"
     -ldflags "-X main.appVersion=$VERSION" \
     -o "$APP_DIR/tray" .
 )
+(
+  cd "$REPO_ROOT/helper/updater"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build \
+    -o "$APP_DIR/vless-eevee-updater" .
+)
 
+XRAY_VERSION="$(curl --fail --silent --show-error --location \
+  https://api.github.com/repos/XTLS/Xray-core/releases/latest |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')"
 curl --fail --location --retry 3 \
   "https://github.com/XTLS/Xray-core/releases/latest/download/$XRAY_ARCHIVE" \
   --output "$TMP_DIR/xray.zip"
 unzip -j -o "$TMP_DIR/xray.zip" xray geoip.dat geosite.dat -d "$APP_DIR"
-chmod 755 "$APP_DIR/helper" "$APP_DIR/xray"
+python3 "$SCRIPT_DIR/download-cores.py" linux "$GOARCH" "$APP_DIR" \
+  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
+chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
+  "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 
 mkdir -p "$PACKAGE_ROOT/lib/systemd/system"
 cat > "$PACKAGE_ROOT/lib/systemd/system/vless-eevee-worker.service" << 'EOF'
@@ -118,15 +129,22 @@ Architecture: $ARCH
 Maintainer: vless-eevee
 Depends: libayatana-appindicator3-1
 Description: Native messaging helper for the vless-eevee browser extension
- Installs the vless-eevee helper and Xray core for Chrome, Chromium and Brave.
+ Installs the vless-eevee helper and Xray, sing-box and Mihomo cores for Chromium browsers.
 EOF
 find "$PACKAGE_ROOT" -type d -exec chmod 755 {} +
 find "$PACKAGE_ROOT" -type f -exec chmod 644 {} +
-chmod 755 "$APP_DIR/helper" "$APP_DIR/xray" \
+chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
+  "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo" \
   "$PACKAGE_ROOT/DEBIAN/postinst" "$PACKAGE_ROOT/DEBIAN/prerm"
-chmod 755 "$APP_DIR/tray"
 
 mkdir -p "$REPO_ROOT/dist"
 OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.linux.${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PACKAGE_ROOT" "$OUTPUT"
+
+PORTABLE_DIR="$TMP_DIR/portable"
+mkdir -p "$PORTABLE_DIR/extension"
+cp -a "$APP_DIR/." "$PORTABLE_DIR/"
+cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
+cp "$APP_DIR/components.json" "$REPO_ROOT/dist/components-linux-${ARCH}.json"
+tar -C "$PORTABLE_DIR" -czf "$REPO_ROOT/dist/vless-eevee.linux.${ARCH}.portable.tar.gz" .
 echo "Created $OUTPUT"

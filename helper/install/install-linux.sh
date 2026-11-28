@@ -13,13 +13,32 @@ BROWSER_CONFIG_DIRS=(
   "$CONFIG_DIR/BraveSoftware/Brave-Browser"
 )
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
 
 mkdir -p "$APP_DIR"
 
-# Бинарники должны лежать рядом со скриптом: helper и xray
+# Бинарники должны лежать рядом со скриптом: helper и xray.
 cp "$SCRIPT_DIR/helper" "$APP_DIR/helper"
 cp "$SCRIPT_DIR/xray" "$APP_DIR/xray"
-chmod +x "$APP_DIR/helper" "$APP_DIR/xray"
+if [ ! -f "$SCRIPT_DIR/vless-eevee-updater" ]; then
+  echo "Не найден vless-eevee-updater рядом с установщиком." >&2
+  exit 1
+fi
+cp "$SCRIPT_DIR/vless-eevee-updater" "$APP_DIR/vless-eevee-updater"
+chmod +x "$APP_DIR/helper" "$APP_DIR/xray" "$APP_DIR/vless-eevee-updater"
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64) CORE_ARCH=amd64 ;;
+  aarch64|arm64) CORE_ARCH=arm64 ;;
+  *) echo "Неподдерживаемая архитектура: $ARCH" >&2; exit 1 ;;
+esac
+XRAY_VERSION="$(curl --fail --silent --show-error --location \
+  https://api.github.com/repos/XTLS/Xray-core/releases/latest |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')"
+python3 "$SCRIPT_DIR/../packaging/download-cores.py" linux "$CORE_ARCH" "$APP_DIR" \
+  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
 
 # Базы geoip/geosite нужны xray для routing-правил вида geosite:category-ru /
 # geoip:ru — без них конфиг из подписки не загрузится. Кладём рядом с xray.

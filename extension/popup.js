@@ -1,4 +1,4 @@
-import { parseVless, shortUuid } from "./vless.js";
+import { parseProxyLink, shortUuid } from "./vless.js";
 import { isSubscriptionUrl } from "./subscription.js";
 import {
   DEFAULT_SETTINGS, loadAll, mutate, migrate, sanitizeSettings,
@@ -38,6 +38,8 @@ const optAutoUpdate = $("optAutoUpdate");
 const optInterval = $("optInterval");
 const optUpdateOnStart = $("optUpdateOnStart");
 const optAutoConnect = $("optAutoConnect");
+const optCore = $("optCore");
+const optLeakProtection = $("optLeakProtection");
 const optShowTech = $("optShowTech");
 const optSpeedTestMB = $("optSpeedTestMB");
 const optSpeedTimeoutSeconds = $("optSpeedTimeoutSeconds");
@@ -417,7 +419,7 @@ function emptyState() {
   d.append(
     h("strong", "", "Серверов пока нет"),
     document.createElement("br"),
-    "Вставьте ссылку на подписку или vless:// в поле выше"
+    "Вставьте ссылку на подписку или ссылку на прокси в поле выше"
   );
   return d;
 }
@@ -459,8 +461,10 @@ function buildGroup(g) {
     subLine.textContent = `Не удалось обновить: ${sub.error}`;
     subLine.title = sub.error + (sub.updatedAt ? ` · последнее удачное обновление ${rel(sub.updatedAt)}` : "");
   } else {
-    subLine.textContent =
-      `Обновлено ${rel(sub.updatedAt)}` + (sub.skipped ? ` · пропущено ${sub.skipped} (не VLESS)` : "");
+    const skipped = sub.skipped
+      ? ` · пропущено ${sub.skipped}${sub.skippedSchemes?.length ? `: ${sub.skippedSchemes.join(", ")}` : ""}`
+      : "";
+    subLine.textContent = `Обновлено ${rel(sub.updatedAt)}${skipped}`;
   }
   info.append(title, subLine);
   if (sub?.info) {
@@ -736,6 +740,61 @@ function connectMessage(server, ref) {
   };
 }
 
+function isXrayCompatibilityError(error) {
+  return /^\s*(?:конфиг\s+xray:\s*)?Xray(?:\s+не поддерживает|:\s*транспорт)/i.test(String(error || ""));
+}
+
+function suggestedCoreForError(error) {
+  const message = String(error || "");
+  if (data.settings.core === "xray" && isXrayCompatibilityError(message)) return "sing-box";
+  if (data.settings.core === "sing-box" && /\b(?:xhttp|splithttp)\b/i.test(message)) return "mihomo";
+  if (
+    data.settings.core === "sing-box" &&
+    /^\s*(?:конфиг\s+sing-box:\s*)?готовый профиль Xray/i.test(message)
+  ) return "xray";
+  return "";
+}
+
+async function switchCoreAndConnect(server, ref, core) {
+  if (busy) return;
+  busy = true;
+  errorLine.textContent = "";
+  render();
+  try {
+    if (!await saveSetting({ core })) return;
+    const result = await send(connectMessage(server, ref));
+    if (result.ok) {
+      connected = true;
+      activeServer = result.server || serverMetadata(server);
+    } else {
+      errorLine.textContent = result.error || "не удалось подключиться";
+    }
+  } catch (error) {
+    errorLine.textContent = error?.message || String(error);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function connectWithCoreSuggestion(server, ref) {
+  const result = await send(connectMessage(server, ref));
+  const targetCore = result.ok ? "" : suggestedCoreForError(result.error);
+  if (!targetCore) return result;
+  toast(
+    `Конфигурация несовместима с ${data.settings.core === "xray" ? "Xray" : "sing-box"}.`,
+    {
+      kind: "error",
+      ms: 10000,
+      action: {
+        label: `Переключить на ${targetCore}`,
+        run: () => switchCoreAndConnect(server, ref, targetCore)
+      }
+    }
+  );
+  return result;
+}
+
 async function selectServer(ref, server) {
   if (busy) return;
   data.selected = ref;
@@ -751,7 +810,7 @@ async function selectServer(ref, server) {
   render();
   mutate(["selected"], (d) => { d.selected = ref; });
   try {
-    const res = await send(connectMessage(server, ref));
+    const res = await connectWithCoreSuggestion(server, ref);
     if (!res.ok) errorLine.textContent = res.error || "не удалось подключиться";
   } finally {
     busy = false;
@@ -824,7 +883,7 @@ async function refreshOne(id) {
   const sub = data.subs.find((s) => s.id === id);
   if (res.ok) {
     toast(`${sub ? subName(sub) : "Подписка"}: ${res.count} ${plural(res.count, ["сервер", "сервера", "серверов"])}` +
-      (res.skipped ? `, пропущено ${res.skipped}` : ""), { kind: "success" });
+      (res.skipped ? `, пропущено ${res.skipped}${res.skippedSchemes?.length ? ` (${res.skippedSchemes.join(", ")})` : ""}` : ""), { kind: "success" });
   } else {
     toast(res.error || "Не удалось обновить подписку", { kind: "error" });
   }
@@ -867,7 +926,8 @@ async function addFromInput() {
   const value = linkInput.value.trim();
   if (!value) return;
 
-  if (isSubscriptionUrl(value)) {
+  const parsed = parseProxyLink(value);
+  if (!parsed && isSubscriptionUrl(value)) {
     addBtn.disabled = true;
     const res = await send({ cmd: "addSub", url: value });
     addBtn.disabled = false;
@@ -895,12 +955,17 @@ async function addFromInput() {
     return;
   }
 
-  const parsed = parseVless(value);
   if (!parsed) {
-    toast("Нужна ссылка-подписка (https://…) или vless://", { kind: "error" });
+    const scheme = value.match(/^([a-z][a-z\d+.-]*):\/\//i)?.[1];
+    toast(
+      scheme
+        ? `Не удалось разобрать proxy-ссылку «${scheme}»`
+        : "Нужна ссылка-подписка (https://…) или поддерживаемая ссылка прокси",
+      { kind: "error" }
+    );
     return;
   }
-  const server = { ...parsed, kind: "link", protocol: "vless" };
+  const server = { ...parsed, kind: "link" };
   const key = serverKey(server);
   let added = false;
   await mutate(["manual", "selected", "ui"], (d) => {
@@ -924,7 +989,7 @@ async function onToggle() {
     if (!connected) {
       const srv = selectedServer();
       if (!srv) return;
-      const res = await send(connectMessage(srv, data.selected));
+      const res = await connectWithCoreSuggestion(srv, data.selected);
       if (res.ok) {
         connected = true;
         activeServer = res.server || serverMetadata(srv);
@@ -962,6 +1027,8 @@ function syncSettingsUI() {
   optInterval.value = String(s.intervalHours);
   optUpdateOnStart.checked = s.updateOnStart;
   optAutoConnect.checked = s.autoConnect;
+  optCore.value = s.core;
+  optLeakProtection.checked = s.leakProtection;
   optShowTech.checked = s.showTech;
   optSpeedTestMB.value = String(s.speedTestMB);
   optSpeedTimeoutSeconds.value = String(s.speedTimeoutSeconds);
@@ -1051,10 +1118,23 @@ async function removeBypassHost(host) {
   );
 }
 
-function saveSetting(patch) {
+async function saveSetting(patch) {
+  const previous = data.settings;
   data.settings = sanitizeSettings({ ...data.settings, ...patch });
   render();
-  mutate(["settings"], (d) => { d.settings = sanitizeSettings({ ...d.settings, ...patch }); });
+  try {
+    data.settings = await mutate(["settings"], (d) => {
+      d.settings = sanitizeSettings({ ...d.settings, ...patch });
+      return d.settings;
+    });
+    render();
+    return true;
+  } catch (error) {
+    data.settings = previous;
+    render();
+    toast(`Не удалось сохранить настройку: ${error?.message || String(error)}`, { kind: "error" });
+    return false;
+  }
 }
 
 function buildBackup() {
@@ -1105,43 +1185,63 @@ async function applyBackup() {
   toast(`Добавлено: подписок ${res.addedSubs}, серверов ${res.addedManual}`, { kind: "success" });
 }
 
-let resetArmed = false;
-async function onReset() {
-  if (!resetArmed) {
-    resetArmed = true;
-    resetBtn.textContent = "Точно сбросить?";
-    resetBtn.classList.add("armed");
-    setTimeout(() => {
-      resetArmed = false;
-      resetBtn.textContent = "Сбросить";
-      resetBtn.classList.remove("armed");
-    }, 4000);
+async function undoReset(snapshot) {
+  const res = await send({ cmd: "undoReset", snapshot });
+  if (!res.ok) {
+    toast(res.error || "Не удалось отменить сброс", { kind: "error" });
     return;
   }
-  resetArmed = false;
-  resetBtn.textContent = "Сбросить";
-  resetBtn.classList.remove("armed");
-  const res = await send({ cmd: "resetAll" });
-  if (res.ok) {
-    storageSyncId++;
-    data.subs = [];
-    data.manual = [];
-    data.selected = null;
-    data.favorites = [];
-    data.settings = { ...DEFAULT_SETTINGS };
-    data.ui = { expanded: {} };
-    connected = false;
-    activeServer = null;
-    errorLine.textContent = "";
-    pings = { running: false, results: {} };
-    speeds = { running: false, results: {} };
-    refreshing = new Set();
+  try {
+    const [restored, session, local] = await Promise.all([
+      loadAll(),
+      chrome.storage.session.get(["pings", "speeds", "refreshing"]),
+      chrome.storage.local.get("state")
+    ]);
+    data = restored;
+    pings = session.pings || { running: false, results: {} };
+    speeds = session.speeds || { running: false, results: {} };
+    refreshing = new Set(session.refreshing || []);
+    connected = !!local.state?.connected;
+    activeServer = local.state?.server || null;
+    errorLine.textContent = local.state?.error || "";
     ensureSelection();
     render();
-    toast("Данные сброшены", { kind: "success" });
-  } else {
-    toast(res.error || "Не удалось сбросить данные", { kind: "error" });
+    toast("Сброс отменён", { kind: "success" });
+  } catch (error) {
+    toast(`Данные восстановлены, но окно не удалось обновить: ${error?.message || String(error)}`, { kind: "error" });
   }
+}
+
+async function onReset() {
+  const res = await send({ cmd: "resetAll" });
+  if (!res.ok) {
+    toast(res.error || "Не удалось сбросить данные", { kind: "error" });
+    return;
+  }
+  storageSyncId++;
+  data.subs = [];
+  data.manual = [];
+  data.selected = null;
+  data.favorites = [];
+  data.settings = { ...DEFAULT_SETTINGS };
+  data.ui = { expanded: {} };
+  connected = false;
+  activeServer = null;
+  errorLine.textContent = "";
+  pings = { running: false, results: {} };
+  speeds = { running: false, results: {} };
+  refreshing = new Set();
+  ensureSelection();
+  render();
+  toast(
+    res.warning
+      ? `Данные сброшены, но подключение не удалось остановить: ${res.warning}`
+      : "Данные сброшены",
+    {
+      kind: res.warning ? "error" : "success",
+      action: { label: "Отменить", run: () => undoReset(res.undoSnapshot) }
+    }
+  );
 }
 
 // ---------- события ----------
@@ -1180,6 +1280,12 @@ function bindEvents() {
   optInterval.addEventListener("change", () => saveSetting({ intervalHours: Number(optInterval.value) }));
   optUpdateOnStart.addEventListener("change", () => saveSetting({ updateOnStart: optUpdateOnStart.checked }));
   optAutoConnect.addEventListener("change", () => saveSetting({ autoConnect: optAutoConnect.checked }));
+  optCore.addEventListener("change", () => saveSetting({ core: optCore.value }));
+  optLeakProtection.addEventListener("change", async () => {
+    if (!await saveSetting({ leakProtection: optLeakProtection.checked })) return;
+    const res = await send({ cmd: "updateProxyRules" });
+    if (!res.ok) toast(`Настройка сохранена, но защита не применена: ${res.error || "ошибка настройки"}`, { kind: "error" });
+  });
   optShowTech.addEventListener("change", () => saveSetting({ showTech: optShowTech.checked }));
   optSpeedTestMB.addEventListener("change", () => saveSetting({ speedTestMB: Number(optSpeedTestMB.value) }));
   optSpeedTimeoutSeconds.addEventListener("change", () => saveSetting({ speedTimeoutSeconds: Number(optSpeedTimeoutSeconds.value) }));

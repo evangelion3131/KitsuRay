@@ -8,13 +8,32 @@ HOST_NAME="com.vless.eevee.helper"
 APP_DIR="$HOME/Library/Application Support/vless-eevee"
 NM_DIR="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
 
 mkdir -p "$APP_DIR" "$NM_DIR"
 
-# Бинарники должны лежать рядом со скриптом: helper и xray
+# Бинарники должны лежать рядом со скриптом: helper и xray.
 cp "$SCRIPT_DIR/helper" "$APP_DIR/helper"
 cp "$SCRIPT_DIR/xray" "$APP_DIR/xray"
-chmod +x "$APP_DIR/helper" "$APP_DIR/xray"
+if [ ! -f "$SCRIPT_DIR/vless-eevee-updater" ]; then
+  echo "Не найден vless-eevee-updater рядом с установщиком." >&2
+  exit 1
+fi
+cp "$SCRIPT_DIR/vless-eevee-updater" "$APP_DIR/vless-eevee-updater"
+chmod +x "$APP_DIR/helper" "$APP_DIR/xray" "$APP_DIR/vless-eevee-updater"
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64) CORE_ARCH=amd64 ;;
+  arm64) CORE_ARCH=arm64 ;;
+  *) echo "Неподдерживаемая архитектура: $ARCH" >&2; exit 1 ;;
+esac
+XRAY_VERSION="$(curl --fail --silent --show-error --location \
+  https://api.github.com/repos/XTLS/Xray-core/releases/latest |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')"
+python3 "$SCRIPT_DIR/../packaging/download-cores.py" darwin "$CORE_ARCH" "$APP_DIR" \
+  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
 
 # Базы geoip/geosite нужны xray для routing-правил вида geosite:category-ru /
 # geoip:ru — без них конфиг из подписки не загрузится. Кладём рядом с xray.
@@ -26,9 +45,10 @@ for dat in geoip.dat geosite.dat; do
   fi
 done
 
-# Ad-hoc подпись helper'а: после копирования поверх запущенного бинарника
-# macOS может убить (SIGKILL) следующий запуск из-за инвалидации кеша подписи.
-codesign --force --sign - "$APP_DIR/helper" 2>/dev/null || true
+# Ad-hoc подпись предотвращает проблемы macOS с запуском заменённых бинарников.
+for binary in helper vless-eevee-updater xray sing-box mihomo; do
+  codesign --force --sign - "$APP_DIR/$binary" 2>/dev/null || true
+done
 
 cat > "$NM_DIR/$HOST_NAME.json" << EOF
 {

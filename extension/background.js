@@ -3,7 +3,7 @@
 // Прокси меняется ТОЛЬКО в Chrome (scope: "regular"), система не затрагивается.
 
 import { fetchSubscription, isSubscriptionUrl } from "./subscription.js";
-import { parseVless } from "./vless.js";
+import { parseProxyLink } from "./vless.js";
 import {
   loadAll, mutate, withLock, migrate, createSub, hostName, sanitizeSettings,
   serverKey, looseKey, pingId, findServer, serverMetadata, subName
@@ -41,9 +41,11 @@ function connectHelper() {
     syncTimer = null;
     for (const resolve of pending.values()) resolve({ ok: false, error: err });
     pending.clear();
-    // Helper упал/закрылся — снимаем прокси, чтобы браузер не остался без сети
-    await clearProxy();
-    await setState({ connected: false, socksPort: null, server: null, error: err });
+    try {
+      await preserveProxyOnHelperFailure(err);
+    } catch (error) {
+      console.error("Не удалось сохранить fail-closed прокси после сбоя helper:", error);
+    }
   });
 
   return nativePort;
@@ -79,6 +81,8 @@ function callHelper(cmd, payload = {}, timeoutMs = 15000) {
 
 async function applyProxy(port) {
   const { settings } = await loadAll();
+  if (settings.leakProtection) await applyLeakProtection();
+  else await restoreLeakProtection();
   await chrome.proxy.settings.set({
     value: {
       mode: "fixed_servers",
@@ -89,6 +93,34 @@ async function applyProxy(port) {
     },
     scope: "regular"
   });
+  const applied = await chrome.proxy.settings.get({ incognito: false });
+  if (
+    applied.levelOfControl !== "controlled_by_this_extension" ||
+    !proxyMatches(applied, port)
+  ) {
+    throw new Error("браузер не применил локальный SOCKS5-прокси");
+  }
+}
+
+function proxyMatches(details, port) {
+  const proxy = details.value?.rules?.singleProxy;
+  return details.value?.mode === "fixed_servers" &&
+    proxy?.scheme === "socks5" &&
+    proxy.host === "127.0.0.1" &&
+    proxy.port === port;
+}
+
+async function ensureProxy(port) {
+  const { settings } = await loadAll();
+  if (settings.leakProtection) await applyLeakProtection();
+  else await restoreLeakProtection();
+  const current = await chrome.proxy.settings.get({ incognito: false });
+  if (
+    current.levelOfControl !== "controlled_by_this_extension" ||
+    !proxyMatches(current, port)
+  ) {
+    await applyProxy(port);
+  }
 }
 
 function proxyBypassList(hosts) {
@@ -103,15 +135,83 @@ function proxyBypassList(hosts) {
 
 async function updateProxyRules() {
   const { state = {} } = await chrome.storage.local.get("state");
-  if (!state.connected || !state.socksPort) return { ok: true, active: false };
+  if (!state.connected || !state.socksPort) {
+    await restoreLeakProtection();
+    return { ok: true, active: false };
+  }
   await applyProxy(state.socksPort);
   return { ok: true, active: true };
 }
 
 async function clearProxy() {
+  await chrome.proxy.settings.clear({ scope: "regular" });
+  await restoreLeakProtection();
+}
+
+function leakProtectionSettings() {
+  const network = chrome.privacy?.network;
+  if (!network?.networkPredictionEnabled || !network?.webRTCIPHandlingPolicy) {
+    throw new Error("браузер не предоставляет API защиты DNS/WebRTC");
+  }
+  return [
+    { setting: network.networkPredictionEnabled, value: false, name: "DNS-предзагрузка" },
+    { setting: network.webRTCIPHandlingPolicy, value: "disable_non_proxied_udp", name: "WebRTC" }
+  ];
+}
+
+async function applyLeakProtection() {
+  const settings = leakProtectionSettings();
+  const { privacyProtectionActive } = await chrome.storage.local.get("privacyProtectionActive");
+  if (!privacyProtectionActive) {
+    await chrome.storage.local.set({ privacyProtectionActive: true });
+  }
   try {
-    await chrome.proxy.settings.clear({ scope: "regular" });
-  } catch (_) { /* ignore */ }
+    for (const entry of settings) {
+      const current = await entry.setting.get({});
+      if (!["controllable_by_this_extension", "controlled_by_this_extension"].includes(current.levelOfControl)) {
+        throw new Error(`${entry.name}: настройка недоступна для управления (${current.levelOfControl})`);
+      }
+      if (current.value === entry.value && current.levelOfControl === "controlled_by_this_extension") continue;
+      await entry.setting.set({ value: entry.value, scope: "regular" });
+      const applied = await entry.setting.get({});
+      if (applied.value !== entry.value || applied.levelOfControl !== "controlled_by_this_extension") {
+        throw new Error(`${entry.name}: браузер не применил выбранную настройку`);
+      }
+    }
+  } catch (error) {
+    try {
+      await restoreLeakProtection();
+    } catch (restoreError) {
+      throw new Error(`не удалось включить защиту (${error?.message || error}); не удалось восстановить настройки (${restoreError?.message || restoreError})`);
+    }
+    throw new Error(`не удалось включить защиту DNS/WebRTC: ${error?.message || error}`);
+  }
+}
+
+async function restoreLeakProtection() {
+  const { privacyProtectionActive } = await chrome.storage.local.get("privacyProtectionActive");
+  if (!privacyProtectionActive) return;
+  const settings = leakProtectionSettings();
+  for (const entry of settings) {
+    await entry.setting.clear({ scope: "regular" });
+  }
+  await chrome.storage.local.remove("privacyProtectionActive");
+}
+
+async function preserveProxyOnHelperFailure(error) {
+  const { state = {} } = await chrome.storage.local.get("state");
+  if (!state.connected || !state.socksPort) {
+    await clearProxy();
+    await setState({ connected: false, socksPort: null, server: null, error });
+    return;
+  }
+  let detail = `Связь с helper потеряна; прокси оставлен включённым для защиты от утечки: ${error}`;
+  try {
+    await applyProxy(state.socksPort);
+  } catch (proxyError) {
+    detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
+  }
+  await setState({ error: detail });
 }
 
 async function setState(patch) {
@@ -147,8 +247,7 @@ function startSyncTimer() {
 async function syncGlobalState(res) {
   res ||= await callHelper("status", {}, 4000);
   if (!res.ok) {
-    await clearProxy();
-    await setState({ connected: false, socksPort: null, server: null, error: res.error || null });
+    await preserveProxyOnHelperFailure(res.error || "helper не отвечает");
     return res;
   }
 
@@ -159,16 +258,13 @@ async function syncGlobalState(res) {
   const connected = clientConnected && !!res.port;
   const { state = {} } = await chrome.storage.local.get("state");
   const server = res.server || null;
-  const changed =
-    state.connected !== connected ||
-    state.socksPort !== (connected ? res.port : null) ||
-    JSON.stringify(state.server || null) !== JSON.stringify(server);
 
   if (connected) {
-    if (changed) await applyProxy(res.port);
+    await ensureProxy(res.port);
     await setState({ connected: true, socksPort: res.port, server, error: null });
   } else {
-    if (state.connected || state.socksPort != null) await clearProxy();
+    const { privacyProtectionActive } = await chrome.storage.local.get("privacyProtectionActive");
+    if (state.connected || state.socksPort != null || privacyProtectionActive) await clearProxy();
     await setState({ connected: false, socksPort: null, server, error: null });
   }
   return res;
@@ -176,13 +272,28 @@ async function syncGlobalState(res) {
 
 // ---------- подключение ----------
 
-// config → helper получает готовый конфиг xray, link → соберёт его из vless://
+// config → готовый Xray-профиль; link → proxy-ссылка, разобранная helper'ом
 async function doConnect({ config, link, server, ref }) {
-  const payload = config ? { config } : { link };
+  const { settings } = await loadAll();
+  const payload = { core: settings.core, ...(config ? { config } : { link }) };
   payload.server = server;
   const res = await callHelper("start", payload);
   if (res.ok && res.port) {
-    await applyProxy(res.port);
+    try {
+      await applyProxy(res.port);
+    } catch (error) {
+      const stopped = await callHelper("stop");
+      const { state = {} } = await chrome.storage.local.get("state");
+      if (state.connected && state.socksPort) {
+        await setState({ error: `Не удалось применить прокси-защиту: ${error?.message || error}` });
+      } else if (stopped.ok) {
+        await clearProxy();
+        await setState({ connected: false, socksPort: null, server: null, error: error?.message || String(error) });
+      } else {
+        await setState({ connected: false, socksPort: null, server: null, error: `Не удалось настроить защиту и остановить ядро: ${error?.message || error}; ${stopped.error || "helper не ответил"}` });
+      }
+      return { ok: false, error: error?.message || String(error) };
+    }
     const shown = res.server || server || null;
     await setState({ connected: true, socksPort: res.port, server: shown, error: null });
     startSyncTimer();
@@ -190,8 +301,19 @@ async function doConnect({ config, link, server, ref }) {
     return { ok: true, port: res.port, server: shown };
   }
   const error = res.error || "неизвестная ошибка";
-  await clearProxy();
-  await setState({ connected: false, socksPort: null, server: null, error });
+  const { state = {} } = await chrome.storage.local.get("state");
+  if (state.connected && state.socksPort) {
+    let detail = `Не удалось переключить ядро/сервер; прокси оставлен включённым: ${error}`;
+    try {
+      await applyProxy(state.socksPort);
+    } catch (proxyError) {
+      detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
+    }
+    await setState({ error: detail });
+  } else {
+    await clearProxy();
+    await setState({ connected: false, socksPort: null, server: null, error });
+  }
   return { ok: false, error };
 }
 
@@ -270,6 +392,7 @@ async function doRefresh(id, generation) {
       s.error = "";
       s.info = parsed.meta.info;
       s.skipped = parsed.skipped;
+      s.skippedSchemes = parsed.skippedSchemes;
       s.total = parsed.total;
       // название: #фрагмент ссылки → profile-title → домен
       s.autoName = s.fragment || parsed.meta.title || hostName(s.url);
@@ -282,7 +405,13 @@ async function doRefresh(id, generation) {
         d.selected = same ? { src: id, key: serverKey(same) } : null;
       }
     });
-    return { ok: true, count: parsed.servers.length, skipped: parsed.skipped, total: parsed.total };
+    return {
+      ok: true,
+      count: parsed.servers.length,
+      skipped: parsed.skipped,
+      skippedSchemes: parsed.skippedSchemes,
+      total: parsed.total
+    };
   } catch (e) {
     const error = e?.message || String(e);
     await mutate(["subs"], (d) => {
@@ -439,6 +568,7 @@ async function runMeasurementLoop() {
       await saveMeasurementState(kind, state);
 
       const payload = {
+        core: currentData.settings.core,
         ...(server.kind === "config"
           ? { config: server.config, server: serverMetadata(server) }
           : { link: server.raw }),
@@ -493,6 +623,13 @@ async function stopMeasurements(kind) {
 
 // ---------- резервная копия и сброс ----------
 
+const RESET_LOCAL_KEYS = [
+  "subs", "manual", "selected", "favorites", "settings", "ui",
+  "lastConnected", "state", "privacyProtectionActive"
+];
+const RESET_SESSION_KEYS = ["pings", "speeds", "refreshing"];
+const RESET_UNDO_TTL_MS = 7000;
+
 async function importBackup(data) {
   if (!data || data.app !== "vless-eevee") {
     return { ok: false, error: "Это не резервная копия vless-eevee" };
@@ -511,9 +648,9 @@ async function importBackup(data) {
       addedSubs++;
     }
     for (const link of data.manual || []) {
-      const parsed = parseVless(link);
+      const parsed = parseProxyLink(link);
       if (!parsed || d.manual.some((m) => m.raw === parsed.raw)) continue;
-      d.manual.push({ ...parsed, kind: "link", protocol: "vless" });
+      d.manual.push({ ...parsed, kind: "link" });
       addedManual++;
     }
     d.favorites = [...new Set([...d.favorites, ...(Array.isArray(data.favorites) ? data.favorites : [])])];
@@ -527,22 +664,114 @@ async function importBackup(data) {
 async function resetAll() {
   subscriptionResetGeneration++;
   refreshJobs.clear();
-  await withLock(() =>
-    chrome.storage.local.remove([
-      "subs", "manual", "selected", "favorites", "settings", "ui",
-      "lastConnected", "state"
-    ])
+  return withLock(async () => {
+    const localSnapshot = await chrome.storage.local.get(null);
+    const sessionSnapshot = await chrome.storage.session.get(RESET_SESSION_KEYS);
+    for (const key of ["pings", "speeds"]) {
+      if (sessionSnapshot[key]) {
+        sessionSnapshot[key] = cleanMeasurementSnapshot(sessionSnapshot[key]);
+      }
+    }
+    delete sessionSnapshot.refreshing;
+
+    let warning = "";
+    if (localSnapshot.state?.connected) {
+      const disconnected = await doDisconnect();
+      if (!disconnected.ok) warning = disconnected.error || "не удалось остановить подключение";
+    } else {
+      await clearProxy();
+    }
+
+    await chrome.storage.local.remove(RESET_LOCAL_KEYS);
+    await stopMeasurements("ping");
+    await stopMeasurements("speed");
+    const p = await getPings();
+    p.results = {};
+    await savePings(p);
+    const s = await getSpeeds();
+    s.results = {};
+    await saveSpeeds(s);
+    await chrome.storage.session.remove("refreshing");
+
+    const undoSnapshot = {
+      id: crypto.randomUUID(),
+      expiresAt: Date.now() + RESET_UNDO_TTL_MS,
+      local: { ...localSnapshot },
+      session: sessionSnapshot,
+      baseline: {
+        local: await chrome.storage.local.get(null),
+        session: await chrome.storage.session.get(RESET_SESSION_KEYS)
+      }
+    };
+    delete undoSnapshot.local.privacyProtectionActive;
+    if (undoSnapshot.local.state) {
+      undoSnapshot.local.state = {
+        ...undoSnapshot.local.state,
+        connected: false,
+        socksPort: null,
+        error: warning || null
+      };
+    }
+    return { ok: true, undoSnapshot, warning };
+  });
+}
+
+function cleanMeasurementSnapshot(state) {
+  const clean = {
+    ...state,
+    running: false,
+    results: { ...(state.results || {}) }
+  };
+  for (const [id, result] of Object.entries(clean.results)) {
+    if (result.state === "measuring" || result.state === "queued") delete clean.results[id];
+  }
+  return clean;
+}
+
+function stableStorageValue(value) {
+  if (Array.isArray(value)) return value.map(stableStorageValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value).sort().map((key) => [key, stableStorageValue(value[key])])
   );
-  await stopMeasurements("ping");
-  await stopMeasurements("speed");
-  const p = await getPings();
-  p.results = {};
-  await savePings(p);
-  const s = await getSpeeds();
-  s.results = {};
-  await saveSpeeds(s);
-  await chrome.storage.session.remove("refreshing");
-  return { ok: true };
+}
+
+async function undoReset(snapshot) {
+  if (
+    !snapshot || typeof snapshot !== "object" || !snapshot.id ||
+    !Number.isFinite(snapshot.expiresAt) ||
+    !snapshot.local || typeof snapshot.local !== "object" ||
+    !snapshot.session || typeof snapshot.session !== "object" ||
+    !snapshot.baseline?.local || !snapshot.baseline?.session
+  ) {
+    return { ok: false, error: "данные для отмены сброса не найдены" };
+  }
+  if (Date.now() > snapshot.expiresAt) {
+    return { ok: false, error: "время для отмены сброса истекло" };
+  }
+
+  return withLock(async () => {
+    const [localNow, sessionNow] = await Promise.all([
+      chrome.storage.local.get(null),
+      chrome.storage.session.get(RESET_SESSION_KEYS)
+    ]);
+    if (
+      JSON.stringify(stableStorageValue(localNow)) !== JSON.stringify(stableStorageValue(snapshot.baseline.local)) ||
+      JSON.stringify(stableStorageValue(sessionNow)) !== JSON.stringify(stableStorageValue(snapshot.baseline.session))
+    ) {
+      return { ok: false, error: "данные изменились после сброса — отмена недоступна" };
+    }
+
+    await chrome.storage.local.set(snapshot.local);
+    await chrome.storage.session.remove(RESET_SESSION_KEYS);
+    if (Object.keys(snapshot.session).length) {
+      await chrome.storage.session.set(snapshot.session);
+    }
+    pingsP = null;
+    speedsP = null;
+    await clearProxy();
+    return { ok: true };
+  });
 }
 
 // ---------- сообщения из popup ----------
@@ -605,6 +834,8 @@ async function handleMessage(req) {
       if (res.ok) await updateProxyRules();
       return res;
     }
+    case "undoReset":
+      return undoReset(req.snapshot);
     case "fetchSub":
       return callHelper("fetchSub", { url: req.url }, 20000);
     case "latency":

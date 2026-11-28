@@ -41,11 +41,36 @@ try {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED, Env:CC -ErrorAction SilentlyContinue
     }
 
+    Push-Location (Join-Path $RepoRoot "helper\updater")
+    try {
+        $env:GOOS = "windows"
+        $env:GOARCH = "amd64"
+        go build -ldflags "-H=windowsgui" -o (Join-Path $PayloadDir "vless-eevee-updater.exe") .
+        if ($LASTEXITCODE -ne 0) { throw "Go updater build failed." }
+    } finally {
+        Pop-Location
+        Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+    }
+
+    $XrayRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+    $XrayVersion = $XrayRelease.tag_name.TrimStart("v")
     Invoke-WebRequest `
         -Uri "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip" `
         -OutFile $XrayArchive
     Expand-Archive -Path $XrayArchive -DestinationPath $TempDir
     Copy-Item (Join-Path $TempDir "xray.exe"), (Join-Path $TempDir "geoip.dat"), (Join-Path $TempDir "geosite.dat") $PayloadDir
+    $Python = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $Python) { $Python = Get-Command py -ErrorAction SilentlyContinue }
+    if (-not $Python) { throw "Python 3 is required to download proxy cores." }
+    if ([System.IO.Path]::GetFileNameWithoutExtension($Python.Source) -eq "py") {
+        & $Python.Source -3 (Join-Path $PSScriptRoot "download-cores.py") windows amd64 $PayloadDir `
+            --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+    } else {
+        & $Python.Source (Join-Path $PSScriptRoot "download-cores.py") windows amd64 $PayloadDir `
+            --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Downloading sing-box and Mihomo failed." }
+    Copy-Item (Join-Path $RepoRoot "helper\trayapp\icon.ico") (Join-Path $PayloadDir "icon.ico")
 
     $NativeManifest = @{
         name            = $HostName
@@ -55,6 +80,16 @@ try {
         allowed_origins = @("chrome-extension://$ExtensionId/")
     } | ConvertTo-Json
     Set-Content -Path (Join-Path $PayloadDir "$HostName.json") -Value $NativeManifest -Encoding ascii
+
+    $PortableDir = Join-Path $TempDir "portable"
+    $PortableExtensionDir = Join-Path $PortableDir "extension"
+    New-Item -ItemType Directory -Force -Path $PortableExtensionDir | Out-Null
+    Get-ChildItem -LiteralPath $PayloadDir -Exclude "$HostName.json", "icon.ico" |
+        Copy-Item -Destination $PortableDir -Recurse -Force
+    Copy-Item (Join-Path $RepoRoot "extension\*") $PortableExtensionDir -Recurse -Force
+    Copy-Item (Join-Path $PayloadDir "components.json") (Join-Path $OutputDir "components-windows-x64.json")
+    Compress-Archive -Path (Join-Path $PortableDir "*") `
+        -DestinationPath (Join-Path $OutputDir "vless-eevee.windows.x64.portable.zip") -Force
 
     & $Wix build `
         -arch x64 `

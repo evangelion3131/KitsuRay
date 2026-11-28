@@ -1,4 +1,4 @@
-import { parseVless } from "./vless.js";
+import { parseProxyLink } from "./vless.js";
 
 // Подписка (subscription URL). Провайдеры отдают её в разных форматах:
 //   A) full config — готовый JSON-конфиг xray (dns/inbounds/outbounds/routing).
@@ -98,16 +98,81 @@ function outboundEndpoint(ob, node) {
   };
 }
 
+function hysteriaServerFromConfig(outbound, profileName) {
+  if (outbound?.protocol !== "hysteria") return null;
+  const settings = outbound.settings || {};
+  const stream = outbound.streamSettings || {};
+  const hysteria = stream.hysteriaSettings || {};
+  const tls = stream.tlsSettings || {};
+  const address = String(settings.address || "");
+  const port = Number(settings.port);
+  const version = Number(hysteria.version ?? settings.version ?? 1);
+  const auth = String(hysteria.auth ?? hysteria.auth_str ?? "");
+  if (!address || !Number.isInteger(port) || port < 1 || port > 65535 || ![1, 2].includes(version)) {
+    return null;
+  }
+  if (version === 2 && !auth) return null;
+
+  const params = new URLSearchParams();
+  if (tls.serverName) params.set("sni", tls.serverName);
+  if (Array.isArray(tls.alpn) && tls.alpn.length) params.set("alpn", tls.alpn.join(","));
+  if (tls.allowInsecure || tls.insecure) params.set("insecure", "1");
+  const up = Number(hysteria.upMbps ?? hysteria.up_mbps ?? hysteria.up);
+  const down = Number(hysteria.downMbps ?? hysteria.down_mbps ?? hysteria.down);
+  if (up > 0) params.set("upmbps", String(up));
+  if (down > 0) params.set("downmbps", String(down));
+  if (hysteria.obfs) params.set("obfs", String(hysteria.obfs));
+  if (hysteria.obfsPassword) params.set("obfs-password", String(hysteria.obfsPassword));
+
+  const host = address.includes(":") && !address.startsWith("[") ? `[${address}]` : address;
+  const protocol = version === 2 ? "hysteria2" : "hysteria";
+  const name = String(outbound.tag || profileName || `${address}:${port}`);
+  const query = params.toString();
+  const raw = `${protocol}://${auth ? `${encodeURIComponent(auth)}@` : ""}${host}:${port}` +
+    `${query ? `?${query}` : ""}#${encodeURIComponent(name)}`;
+  const parsed = parseProxyLink(raw);
+  return parsed ? { ...parsed, kind: "link" } : null;
+}
+
+function isSingBoxHysteriaProfile(config) {
+  const proxies = config.outbounds.filter((outbound) => outbound && !SERVICE.has(outbound.protocol));
+  return proxies.length > 0 && proxies.every((outbound) => {
+    if (outbound.protocol !== "hysteria") return false;
+    const settings = outbound.settings || {};
+    const hysteria = outbound.streamSettings?.hysteriaSettings || {};
+    return Number(settings.port) > 0 &&
+      !!settings.address &&
+      Number(hysteria.version ?? settings.version) === 2 &&
+      !!(hysteria.auth || hysteria.auth_str);
+  });
+}
+
 function serversFromConfig(config) {
   const profileName = [config.remarks, config.name]
     .find((name) => typeof name === "string" && name.trim())?.trim();
+  if (isSingBoxHysteriaProfile(config)) {
+    const firstHysteria = config.outbounds.find((outbound) => outbound?.protocol === "hysteria");
+    return [{
+      kind: "config",
+      configProfile: true,
+      name: profileName || String(firstHysteria?.tag || "Hysteria v2"),
+      protocol: "hysteria2",
+      host: "",
+      port: 0,
+      config
+    }];
+  }
   if (profileName) {
     const hasSupportedOutbound = config.outbounds.some((outbound) => {
       if (!outbound || !CONFIG_PROXY_PROTOCOLS.has(outbound.protocol)) return false;
       const { nodes } = outboundNodes(outbound);
       return nodes.some((node) => !!outboundEndpoint(outbound, node).host);
     });
-    if (!hasSupportedOutbound) return [];
+    if (!hasSupportedOutbound) {
+      return config.outbounds
+        .map((outbound) => hysteriaServerFromConfig(outbound, profileName))
+        .filter(Boolean);
+    }
     return [{
       kind: "config",
       configProfile: true,
@@ -121,7 +186,13 @@ function serversFromConfig(config) {
 
   const servers = [];
   config.outbounds.forEach((ob, outboundIndex) => {
-    if (!ob || SERVICE.has(ob.protocol) || !CONFIG_PROXY_PROTOCOLS.has(ob.protocol)) return;
+    if (!ob || SERVICE.has(ob.protocol)) return;
+    if (ob.protocol === "hysteria") {
+      const server = hysteriaServerFromConfig(ob, profileName || config.remarks || config.name || "");
+      if (server) servers.push(server);
+      return;
+    }
+    if (!CONFIG_PROXY_PROTOCOLS.has(ob.protocol)) return;
     const { key, nodes } = outboundNodes(ob);
     nodes.forEach((node, nodeIndex) => {
       const ep = outboundEndpoint(ob, node);
@@ -172,12 +243,12 @@ function tryBase64(text) {
 // Только строки, которые целиком являются ссылкой на прокси-конфиг.
 // Важно: НЕ хватаем любые "://" внутри JSON (иначе DNS-адрес вроде
 // https://8.8.8.8/dns-query принимается за конфиг).
-const PROXY_SCHEME = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria2?|tuic):\/\//i;
+const PROXY_SCHEME = /^[a-z][a-z\d+.-]*:\/\/.+$/i;
 
 function extractLinks(text) {
   return text
     .split(/[\r\n]+/)
-    .map((l) => l.trim())
+    .map((l) => l.trim().replace(/^[-*]\s+/, ""))
     .filter((l) => PROXY_SCHEME.test(l));
 }
 
@@ -210,21 +281,41 @@ export async function fetchSubscription(url, fetchRaw) {
 
   if (json) {
     const configs = Array.isArray(json) ? json : [json];
-    const valid = configs.filter(isXrayConfig);
-    if (valid.length) {
-      const servers = valid.flatMap(serversFromConfig);
-      if (!servers.length) {
-        throw new Error("конфиг xray получен, но в нём нет рабочего outbound'а");
-      }
+    const parsedConfigs = configs.map((config) => isXrayConfig(config) ? serversFromConfig(config) : []);
+    const servers = parsedConfigs.flat();
+    if (parsedConfigs.some((parsed) => parsed.length)) {
+      const skippedSchemes = new Set();
+      configs.forEach((config, index) => {
+        if (parsedConfigs[index].length || !isXrayConfig(config)) return;
+        for (const outbound of config.outbounds) {
+          if (outbound?.protocol && !SERVICE.has(outbound.protocol)) {
+            skippedSchemes.add(String(outbound.protocol).toLowerCase());
+          }
+        }
+      });
       return {
         servers,
-        skipped: valid.length - servers.length,
-        total: valid.length,
+        skipped: parsedConfigs.filter((parsed) => !parsed.length).length,
+        skippedSchemes: [...skippedSchemes],
+        total: configs.length,
         format: "xray-config",
         meta
       };
     }
-    throw new Error("получен JSON, но это не похоже на конфиг xray");
+    const protocols = new Set();
+    for (const config of configs) {
+      if (!isXrayConfig(config)) continue;
+      for (const outbound of config.outbounds) {
+        if (outbound?.protocol && !SERVICE.has(outbound.protocol)) {
+          protocols.add(String(outbound.protocol).toLowerCase());
+        }
+      }
+    }
+    throw new Error(
+      protocols.size
+        ? `получен JSON-конфиг, но ни один outbound не удалось импортировать: ${[...protocols].join(", ")}`
+        : "получен JSON, но это не похоже на конфиг Xray"
+    );
   }
 
   // B) список ссылок: base64 или plain text
@@ -236,21 +327,22 @@ export async function fetchSubscription(url, fetchRaw) {
   const servers = [];
   const skippedSchemes = new Set();
   for (const link of links) {
-    const parsed = parseVless(link);
-    if (parsed) servers.push({ ...parsed, kind: "link", protocol: "vless" });
+    const parsed = parseProxyLink(link);
+    if (parsed) servers.push({ ...parsed, kind: "link" });
     else skippedSchemes.add((link.split("://")[0] || "?").toLowerCase());
   }
 
   if (!servers.length) {
     throw new Error(
       `в подписке ${links.length} конфиг(ов), протокол: ${[...skippedSchemes].join(", ")}. ` +
-        `Из ссылок пока поддерживается только VLESS.`
+        `Не удалось разобрать эти ссылки.`
     );
   }
 
   return {
     servers,
     skipped: links.length - servers.length,
+    skippedSchemes: [...skippedSchemes],
     total: links.length,
     format: "links",
     meta

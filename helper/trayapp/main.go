@@ -1,18 +1,13 @@
 package main
 
 import (
-	"archive/zip"
-	"bytes"
-	"context"
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -27,17 +22,21 @@ import (
 //go:embed icon.png
 var icon []byte
 
+//go:embed icon-template.png
+var templateIcon []byte
+
+//go:embed icon.ico
+var windowsIcon []byte
+
 //go:embed assets/about.png
 var aboutImage []byte
 
 var appVersion = "0.0.0"
-var versionStatusItem *systray.MenuItem
 
-const (
-	releasesAPI     = "https://api.github.com/repos/evangelion3131/vless-extension/releases/latest"
-	releasesURL     = "https://github.com/evangelion3131/vless-extension/releases/latest"
-	aboutWindowSize = "450,545"
-)
+const aboutWindowSize = "450,545"
+const managerWindowSize = "980,760"
+
+var trayMenuLabels = [...]string{"Менеджер обновлений", "О программе", "Выход"}
 
 var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype html>
 <html lang="ru">
@@ -92,16 +91,6 @@ var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype htm
 </body>
 </html>`))
 
-type release struct {
-	TagName string        `json:"tag_name"`
-	Assets  []releaseItem `json:"assets"`
-}
-
-type releaseItem struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-}
-
 func main() {
 	acquired, err := acquireInstance()
 	if err != nil {
@@ -115,25 +104,27 @@ func main() {
 
 	dataDir := parseDataDir(os.Args[1:])
 	systray.Run(func() {
-		systray.SetTemplateIcon(icon, icon)
+		setTrayIcon()
 		systray.SetTitle("vless-eevee")
 		systray.SetTooltip("vless-eevee")
-		versionStatusItem = systray.AddMenuItem("Версия helper: v"+appVersion, "Статус проверки обновлений")
-		versionStatusItem.Disable()
-		aboutItem := systray.AddMenuItem("О программе", "Информация о vless-eevee")
-		checkItem := systray.AddMenuItem("Проверить обновления", "Проверить GitHub Releases")
-		exitItem := systray.AddMenuItem("Выход", "Закрыть значок в трее")
+		managerItem := systray.AddMenuItem(trayMenuLabels[0], "Открыть менеджер обновлений")
+		aboutItem := systray.AddMenuItem(trayMenuLabels[1], "Информация о vless-eevee")
+		exitItem := systray.AddMenuItem(trayMenuLabels[2], "Закрыть значок в трее")
 		go func() {
 			for {
 				select {
+				case <-managerItem.ClickedCh:
+					go func() {
+						if err := showManagerWindow(dataDir); err != nil {
+							setErrorTooltip(err)
+						}
+					}()
 				case <-aboutItem.ClickedCh:
 					go func() {
 						if err := showAboutWindow(); err != nil {
 							setErrorTooltip(err)
 						}
 					}()
-				case <-checkItem.ClickedCh:
-					go checkUpdates(dataDir)
 				case <-exitItem.ClickedCh:
 					systray.Quit()
 					return
@@ -171,23 +162,23 @@ func showAboutWindow() error {
 	}
 	pagePath := filepath.Join(aboutDir, "index.html")
 	if err := os.WriteFile(pagePath, page, 0600); err != nil {
-		return fmt.Errorf("сохранение окна «О программе»: %w", err)
+		return fmt.Errorf("сохранение страницы окна «О программе»: %w", err)
 	}
-	if err := openAboutWindow(fileURL(pagePath), pagePath); err != nil {
+	if err := openAppWindow(fileURL(pagePath), pagePath, aboutWindowSize); err != nil {
 		return fmt.Errorf("открытие окна «О программе»: %w", err)
 	}
 	return nil
 }
 
 func renderAboutPage(version, iconURL string) ([]byte, error) {
-	var page bytes.Buffer
+	var page strings.Builder
 	if err := aboutPageTemplate.Execute(&page, struct {
 		Version string
 		IconURL string
 	}{Version: version, IconURL: iconURL}); err != nil {
 		return nil, err
 	}
-	return page.Bytes(), nil
+	return []byte(page.String()), nil
 }
 
 func fileURL(filePath string) string {
@@ -195,39 +186,47 @@ func fileURL(filePath string) string {
 }
 
 func aboutWindowArgs(pageURL string) []string {
-	return []string{"--app=" + pageURL, "--window-size=" + aboutWindowSize}
+	return appWindowArgs(pageURL, aboutWindowSize)
 }
 
-func openAboutWindow(pageURL, pagePath string) error {
-	if browser := findAboutBrowser(); browser != "" {
-		if err := exec.Command(browser, aboutWindowArgs(pageURL)...).Start(); err == nil {
+func appWindowArgs(pageURL, windowSize string) []string {
+	return []string{"--app=" + pageURL, "--window-size=" + windowSize}
+}
+
+func openAppWindow(pageURL, fallbackPath, windowSize string) error {
+	if browser := findAppBrowser(); browser != "" {
+		command := exec.Command(browser, appWindowArgs(pageURL, windowSize)...)
+		if err := command.Start(); err == nil {
+			go command.Wait()
 			return nil
 		}
 	}
-	var cmd *exec.Cmd
+	var command *exec.Cmd
+	target := fallbackPath
+	if target == "" {
+		target = pageURL
+	}
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", pagePath)
+		command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
 	case "darwin":
-		cmd = exec.Command("open", pagePath)
+		command = exec.Command("open", target)
 	case "linux":
-		cmd = exec.Command("xdg-open", pagePath)
+		command = exec.Command("xdg-open", target)
 	default:
 		return fmt.Errorf("открытие окна не поддерживается на %s", runtime.GOOS)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := command.Start(); err != nil {
 		return err
 	}
+	go command.Wait()
 	return nil
 }
 
-func findAboutBrowser() string {
+func findAppBrowser() string {
 	switch runtime.GOOS {
 	case "linux":
-		for _, name := range []string{
-			"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-			"brave-browser", "microsoft-edge",
-		} {
+		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
 			if browser, err := exec.LookPath(name); err == nil {
 				return browser
 			}
@@ -244,10 +243,8 @@ func findAboutBrowser() string {
 			}
 		}
 	case "windows":
-		for _, dir := range []string{
-			os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LOCALAPPDATA"),
-		} {
-			if dir == "" {
+		for _, directory := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LOCALAPPDATA")} {
+			if directory == "" {
 				continue
 			}
 			for _, relative := range []string{
@@ -256,7 +253,7 @@ func findAboutBrowser() string {
 				"Chromium/Application/chrome.exe",
 				"Microsoft/Edge/Application/msedge.exe",
 			} {
-				browser := filepath.Join(dir, relative)
+				browser := filepath.Join(directory, relative)
 				if _, err := os.Stat(browser); err == nil {
 					return browser
 				}
@@ -266,509 +263,128 @@ func findAboutBrowser() string {
 	return ""
 }
 
-func checkUpdates(dataDir string) {
-	setVersionStatus("Проверяю обновления…")
-	systray.SetTooltip("Проверяю обновления…")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	client := &http.Client{Timeout: 25 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesAPI, nil)
-	if err != nil {
-		setErrorTooltip(err)
-		return
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "vless-eevee")
-	resp, err := client.Do(req)
-	if err != nil {
-		setErrorTooltip(err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		setErrorTooltip(fmt.Errorf("GitHub ответил: %s", resp.Status))
-		return
-	}
-	var latest release
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&latest); err != nil {
-		setErrorTooltip(err)
-		return
-	}
-	latestVersion := strings.TrimPrefix(latest.TagName, "v")
-	if _, ok := parseVersion(latestVersion); !ok {
-		setErrorTooltip(fmt.Errorf("неверная версия релиза %q", latest.TagName))
-		return
-	}
-	helperUpdate := compareVersions(latestVersion, appVersion) > 0
-	if helperUpdate {
-		setVersionStatus(versionStatusText(latestVersion, true))
-	}
-	var installerURL string
-	if helperUpdate {
-		assetName, err := installerAssetName(runtime.GOOS, runtime.GOARCH, latestVersion)
-		if err != nil {
-			setErrorTooltip(err)
-			return
-		}
-		assetURL, ok := releaseAsset(latest, assetName)
-		if !ok {
-			setErrorTooltip(fmt.Errorf("в релизе нет %s", assetName))
-			return
-		}
-		installerURL = assetURL
-	}
-
-	currentExtension, err := readInstalledExtensionVersion(dataDir)
-	if err != nil {
-		if helperUpdate {
-			launchHelperUpdate(client, installerURL, latestVersion)
-			return
-		}
-		setErrorTooltip(err)
-		return
-	}
-	extensionUpdate := compareVersions(latestVersion, currentExtension) > 0
-	var extensionDir string
-	var extensionErr error
-	if extensionUpdate {
-		extensionZipURL, ok := releaseAsset(latest, "vless-eevee.extension.zip")
-		if !ok {
-			extensionErr = fmt.Errorf("в релизе нет архива расширения")
-		} else {
-			extensionDir, extensionErr = downloadAndExtractExtension(client, extensionZipURL, latestVersion)
-			if extensionErr == nil {
-				if err := openExtensionsPage(); err != nil {
-					extensionErr = fmt.Errorf("не удалось открыть страницу расширений: %w", err)
-				} else if err := openExtensionFolder(extensionDir); err != nil {
-					extensionErr = fmt.Errorf("не удалось открыть папку расширения: %w", err)
+func updaterInstallDirectory(executableDirectory string) string {
+	if runtime.GOOS == "darwin" {
+		for _, directory := range []string{
+			"/Library/Application Support/vless-eevee",
+			filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "vless-eevee"),
+		} {
+			if directory != "" {
+				if _, err := os.Stat(filepath.Join(directory, "vless-eevee-updater")); err == nil {
+					return directory
 				}
 			}
 		}
 	}
-	if helperUpdate {
-		launchHelperUpdate(client, installerURL, latestVersion)
-		return
-	}
-	if extensionErr != nil {
-		setVersionStatus("Ошибка проверки версии ПО")
-		setErrorTooltip(extensionErr)
-		return
-	}
-	if extensionUpdate {
-		setVersionStatus(versionStatusText(latestVersion, true))
-		systray.SetTooltip("Папка расширения v" + latestVersion + " открыта; загрузите её в браузере")
-		return
-	}
-	setVersionStatus(versionStatusText(latestVersion, false))
-	systray.SetTooltip("Установлены последние версии")
+	return executableDirectory
 }
 
-func versionStatusText(version string, updateAvailable bool) string {
-	if updateAvailable {
-		return "Доступно обновление ПО: v" + version
+func resolvedConfigDirectory() string {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
 	}
-	return "Актуальная версия ПО: v" + version
+	return filepath.Join(configDir, "vless-eevee")
 }
 
-func setVersionStatus(status string) {
-	if versionStatusItem != nil {
-		versionStatusItem.SetTitle(status)
-	}
+type updaterUIURL struct {
+	URL string `json:"url"`
 }
 
-func launchHelperUpdate(client *http.Client, assetURL, version string) {
-	if err := downloadAndLaunchInstaller(client, assetURL, version); err != nil {
-		setErrorTooltip(err)
-		return
+func showManagerWindow(dataDir string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("получение пути трея: %w", err)
 	}
-	systray.SetTooltip("Запущена установка v" + version)
+	applicationDirectory := updaterInstallDirectory(filepath.Dir(executable))
+	updaterName := "vless-eevee-updater"
 	if runtime.GOOS == "windows" {
-		systray.Quit()
+		updaterName += ".exe"
 	}
-}
-
-func releaseAsset(latest release, name string) (string, bool) {
-	for _, item := range latest.Assets {
-		if item.Name == name && strings.HasPrefix(item.BrowserDownloadURL, "https://github.com/evangelion3131/vless-extension/releases/download/") {
-			return item.BrowserDownloadURL, true
+	updaterPath := filepath.Join(applicationDirectory, updaterName)
+	if _, err := os.Stat(updaterPath); err != nil {
+		return fmt.Errorf("updater не найден рядом с треем: %w", err)
+	}
+	configDir := resolvedConfigDirectory()
+	if configDir == "" {
+		return fmt.Errorf("не удалось определить пользовательский каталог конфигурации")
+	}
+	arguments := []string{
+		"ui", "--dir", applicationDirectory,
+		"--config-dir", configDir,
+	}
+	if dataDir != "" {
+		arguments = append(arguments, "--data-dir", dataDir)
+	}
+	command := exec.Command(updaterPath, arguments...)
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("подключение вывода updater: %w", err)
+	}
+	command.Stderr = os.Stderr
+	if err := command.Start(); err != nil {
+		return fmt.Errorf("запуск менеджера обновлений: %w", err)
+	}
+	type uiReadResult struct {
+		address string
+		err     error
+	}
+	lineResult := make(chan uiReadResult, 1)
+	go func() {
+		line, readErr := bufio.NewReader(stdout).ReadString('\n')
+		if readErr != nil {
+			lineResult <- uiReadResult{err: readErr}
+			return
 		}
-	}
-	return "", false
-}
-
-func installerAssetName(goos, goarch, version string) (string, error) {
-	prefix := "vless-eevee.v" + version + "."
-	switch {
-	case goos == "windows" && goarch == "amd64":
-		return prefix + "windows.x64.msi", nil
-	case goos == "darwin" && goarch == "amd64":
-		return prefix + "macos.x64.pkg", nil
-	case goos == "darwin" && goarch == "arm64":
-		return prefix + "macos.arm64.pkg", nil
-	case goos == "linux" && goarch == "amd64":
-		return prefix + "linux.amd64.deb", nil
-	case goos == "linux" && goarch == "arm64":
-		return prefix + "linux.arm64.deb", nil
-	default:
-		return "", fmt.Errorf("автообновление не поддерживается для %s/%s", goos, goarch)
-	}
-}
-
-func downloadAndLaunchInstaller(client *http.Client, assetURL, version string) error {
-	req, err := http.NewRequest(http.MethodGet, assetURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "vless-eevee")
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("скачивание установщика: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("скачивание установщика: %s", resp.Status)
-	}
-	cacheDir, err := os.UserCacheDir()
-	if err != nil {
-		return fmt.Errorf("каталог загрузок: %w", err)
-	}
-	cacheDir = filepath.Join(cacheDir, "vless-eevee", "updates")
-	if err := os.MkdirAll(cacheDir, 0700); err != nil {
-		return fmt.Errorf("создание каталога обновлений: %w", err)
-	}
-	file, err := os.CreateTemp(cacheDir, "vless-eevee-"+version+"-*")
-	if err != nil {
-		return fmt.Errorf("создание файла обновления: %w", err)
-	}
-	path := file.Name()
-	content, err := io.ReadAll(io.LimitReader(resp.Body, (250<<20)+1))
-	if err != nil {
-		file.Close()
-		os.Remove(path)
-		return fmt.Errorf("чтение установщика: %w", err)
-	}
-	if len(content) == 0 || len(content) > 250<<20 {
-		file.Close()
-		os.Remove(path)
-		return fmt.Errorf("неверный размер установщика")
-	}
-	if _, err := file.Write(content); err != nil {
-		file.Close()
-		os.Remove(path)
-		return fmt.Errorf("сохранение установщика: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		os.Remove(path)
-		return fmt.Errorf("сохранение установщика: %w", err)
-	}
-	cmd, err := installerCommand(path)
-	if err != nil {
-		os.Remove(path)
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		os.Remove(path)
-		return fmt.Errorf("запуск установщика: %w", err)
+		address, parseErr := parseUpdaterUIURL([]byte(line))
+		lineResult <- uiReadResult{address: address, err: parseErr}
+	}()
+	var managerURL string
+	select {
+	case result := <-lineResult:
+		if result.err != nil {
+			_ = command.Process.Kill()
+			if processErr := command.Wait(); processErr != nil {
+				return fmt.Errorf("updater ui: %w (%v)", result.err, processErr)
+			}
+			return fmt.Errorf("updater ui: %w", result.err)
+		}
+		managerURL = result.address
+	case <-time.After(15 * time.Second):
+		_ = command.Process.Kill()
+		<-lineResult
+		_ = command.Wait()
+		return fmt.Errorf("updater ui не ответил за 15 секунд")
 	}
 	go func() {
-		if err := cmd.Wait(); err != nil {
-			systray.SetTooltip("Ошибка установщика: " + err.Error())
+		if err := command.Wait(); err != nil {
+			setErrorTooltip(fmt.Errorf("updater UI завершился с ошибкой: %w", err))
 		}
-		os.Remove(path)
 	}()
+	if err := openAppWindow(managerURL, "", managerWindowSize); err != nil {
+		return fmt.Errorf("открытие менеджера обновлений: %w", err)
+	}
 	return nil
 }
 
-func installerCommand(path string) (*exec.Cmd, error) {
-	switch runtime.GOOS {
-	case "windows":
-		return exec.Command("msiexec.exe", "/i", path), nil
-	case "darwin":
-		return exec.Command("open", "-W", path), nil
-	case "linux":
-		if _, err := exec.LookPath("pkexec"); err != nil {
-			return nil, fmt.Errorf("не найден pkexec для установки обновления")
-		}
-		if _, err := exec.LookPath("apt-get"); err != nil {
-			return nil, fmt.Errorf("не найден apt-get для установки обновления")
-		}
-		return exec.Command("pkexec", "apt-get", "install", "-y", "--reinstall", path), nil
-	default:
-		return nil, fmt.Errorf("установка обновления не поддерживается на %s", runtime.GOOS)
+func parseUpdaterUIURL(data []byte) (string, error) {
+	var response updaterUIURL
+	if err := json.Unmarshal(data, &response); err != nil {
+		return "", fmt.Errorf("некорректный ответ updater: %w", err)
 	}
-}
-
-func openExtensionsPage() error {
-	browsers := []string{"google-chrome", "chromium", "chromium-browser", "brave-browser"}
-	switch runtime.GOOS {
-	case "linux":
-		for _, browser := range browsers {
-			if path, err := exec.LookPath(browser); err == nil {
-				return exec.Command(path, "chrome://extensions").Start()
-			}
-		}
-	case "darwin":
-		for _, path := range []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Chromium.app/Contents/MacOS/Chromium",
-			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-		} {
-			if _, err := os.Stat(path); err == nil {
-				return exec.Command(path, "chrome://extensions").Start()
-			}
-		}
-	case "windows":
-		programFiles := []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LOCALAPPDATA")}
-		for _, dir := range programFiles {
-			if dir == "" {
-				continue
-			}
-			for _, relative := range []string{
-				"Google/Chrome/Application/chrome.exe",
-				"BraveSoftware/Brave-Browser/Application/brave.exe",
-				"Chromium/Application/chrome.exe",
-			} {
-				path := filepath.Join(dir, relative)
-				if _, err := os.Stat(path); err == nil {
-					return exec.Command(path, "chrome://extensions").Start()
-				}
-			}
-		}
+	parsed, err := url.Parse(response.URL)
+	if err != nil || parsed.Scheme != "http" || parsed.Host == "" ||
+		parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" || parsed.Query().Get("t") == "" ||
+		parsed.User != nil || parsed.Path != "/" {
+		return "", fmt.Errorf("updater вернул небезопасный URL менеджера")
 	}
-	switch runtime.GOOS {
-	case "windows":
-		return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", releasesURL).Start()
-	case "darwin":
-		return exec.Command("open", releasesURL).Start()
-	default:
-		return exec.Command("xdg-open", releasesURL).Start()
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil || port < 1 || port > 65535 {
+		return "", fmt.Errorf("updater вернул небезопасный URL менеджера")
 	}
-}
-
-func readInstalledExtensionVersion(dataDir string) (string, error) {
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:17837/extension/version", nil)
-	if err == nil {
-		statusClient := &http.Client{Timeout: 2 * time.Second}
-		resp, requestErr := statusClient.Do(req)
-		if requestErr == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				data, readErr := io.ReadAll(io.LimitReader(resp.Body, 128))
-				if readErr == nil {
-					version := strings.TrimSpace(string(data))
-					if _, ok := parseVersion(version); ok {
-						return version, nil
-					}
-				}
-			}
-		}
-	}
-	return readPackagedExtensionVersion(dataDir)
-}
-
-func readPackagedExtensionVersion(dataDir string) (string, error) {
-	if dataDir == "" {
-		configDir, err := os.UserConfigDir()
-		if err != nil {
-			return "", err
-		}
-		dataDir = filepath.Join(configDir, "vless-eevee")
-	}
-	var data []byte
-	var err error
-	for _, file := range []string{
-		filepath.Join(dataDir, "installed-extension-version.txt"),
-		filepath.Join(dataDir, "extension-version.txt"),
-	} {
-		data, err = os.ReadFile(file)
-		if err == nil {
-			break
-		}
-	}
-	if err != nil {
-		return "", fmt.Errorf("не удалось прочитать версию расширения: %w", err)
-	}
-	version := strings.TrimSpace(string(data))
-	if _, ok := parseVersion(version); !ok {
-		return "", fmt.Errorf("неверная версия расширения %q", version)
-	}
-	return version, nil
-}
-
-func downloadAndExtractExtension(client *http.Client, assetURL, version string) (string, error) {
-	req, err := http.NewRequest(http.MethodGet, assetURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "vless-eevee")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("скачивание расширения: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("скачивание расширения: %s", resp.Status)
-	}
-	const maxArchiveSize = 25 << 20
-	archiveData, err := io.ReadAll(io.LimitReader(resp.Body, maxArchiveSize+1))
-	if err != nil {
-		return "", fmt.Errorf("чтение архива расширения: %w", err)
-	}
-	if len(archiveData) == 0 || len(archiveData) > maxArchiveSize {
-		return "", fmt.Errorf("неверный размер архива расширения")
-	}
-	archive, err := zip.NewReader(bytes.NewReader(archiveData), int64(len(archiveData)))
-	if err != nil {
-		return "", fmt.Errorf("неверный архив расширения: %w", err)
-	}
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	baseDir := filepath.Join(configDir, "vless-eevee", "extension-updates")
-	if err := os.MkdirAll(baseDir, 0700); err != nil {
-		return "", fmt.Errorf("создание папки обновлений: %w", err)
-	}
-	targetDir := filepath.Join(baseDir, "v"+version)
-	if info, err := os.Lstat(targetDir); err == nil {
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("недопустимая папка обновления: %s", targetDir)
-		}
-		manifestData, err := os.ReadFile(filepath.Join(targetDir, "manifest.json"))
-		if err != nil {
-			return "", fmt.Errorf("папка обновления повреждена: %w", err)
-		}
-		var manifest struct {
-			Version string `json:"version"`
-		}
-		if err := json.Unmarshal(manifestData, &manifest); err != nil || manifest.Version != version {
-			return "", fmt.Errorf("папка обновления содержит другую версию")
-		}
-		return targetDir, nil
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("проверка папки обновления: %w", err)
-	}
-	tempDir, err := os.MkdirTemp(baseDir, ".vless-eevee-*")
-	if err != nil {
-		return "", fmt.Errorf("создание временной папки: %w", err)
-	}
-	defer os.RemoveAll(tempDir)
-	var totalSize uint64
-	for _, item := range archive.File {
-		if strings.Contains(item.Name, `\`) {
-			return "", fmt.Errorf("недопустимый путь в архиве расширения")
-		}
-		name := path.Clean(strings.TrimPrefix(item.Name, "./"))
-		if name == "." && item.FileInfo().IsDir() {
-			continue
-		}
-		if path.IsAbs(name) || strings.Contains(name, ":") || name == ".." || strings.HasPrefix(name, "../") ||
-			item.FileInfo().Mode()&os.ModeSymlink != 0 || item.UncompressedSize64 > maxArchiveSize {
-			return "", fmt.Errorf("небезопасный путь в архиве расширения")
-		}
-		totalSize += item.UncompressedSize64
-		if totalSize > maxArchiveSize {
-			return "", fmt.Errorf("архив расширения слишком большой")
-		}
-		filename := filepath.Join(tempDir, filepath.FromSlash(name))
-		relative, err := filepath.Rel(tempDir, filename)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) || filepath.IsAbs(relative) {
-			return "", fmt.Errorf("небезопасный путь в архиве расширения")
-		}
-		if item.FileInfo().IsDir() {
-			if err := os.MkdirAll(filename, 0700); err != nil {
-				return "", fmt.Errorf("создание каталога расширения: %w", err)
-			}
-			continue
-		}
-		if !item.FileInfo().Mode().IsRegular() {
-			return "", fmt.Errorf("недопустимый файл в архиве расширения")
-		}
-		if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
-			return "", fmt.Errorf("создание каталога расширения: %w", err)
-		}
-		source, err := item.Open()
-		if err != nil {
-			return "", fmt.Errorf("чтение архива расширения: %w", err)
-		}
-		destination, err := os.OpenFile(filename, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			source.Close()
-			return "", fmt.Errorf("создание файла расширения: %w", err)
-		}
-		written, copyErr := io.Copy(destination, io.LimitReader(source, int64(item.UncompressedSize64)+1))
-		source.Close()
-		closeErr := destination.Close()
-		if copyErr != nil || closeErr != nil || written != int64(item.UncompressedSize64) {
-			return "", fmt.Errorf("не удалось распаковать архив расширения")
-		}
-	}
-	manifestData, err := os.ReadFile(filepath.Join(tempDir, "manifest.json"))
-	if err != nil {
-		return "", fmt.Errorf("в архиве нет manifest.json: %w", err)
-	}
-	var manifest struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(manifestData, &manifest); err != nil || manifest.Version != version {
-		return "", fmt.Errorf("версия расширения в архиве не совпадает с релизом")
-	}
-	if err := os.Rename(tempDir, targetDir); err != nil {
-		return "", fmt.Errorf("сохранение папки расширения: %w", err)
-	}
-	return targetDir, nil
-}
-
-func openExtensionFolder(dir string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("explorer.exe", dir)
-	case "darwin":
-		cmd = exec.Command("open", dir)
-	default:
-		cmd = exec.Command("xdg-open", dir)
-	}
-	return cmd.Start()
-}
-
-func parseVersion(version string) ([3]int, bool) {
-	var parts [3]int
-	items := strings.Split(version, ".")
-	if len(items) != len(parts) {
-		return parts, false
-	}
-	for i, part := range items {
-		if part == "" {
-			return parts, false
-		}
-		value, err := strconv.Atoi(part)
-		if err != nil || value < 0 {
-			return parts, false
-		}
-		parts[i] = value
-	}
-	return parts, true
-}
-
-func compareVersions(a, b string) int {
-	left, leftOK := parseVersion(a)
-	right, rightOK := parseVersion(b)
-	if !leftOK || !rightOK {
-		return 0
-	}
-	for i := range left {
-		if left[i] < right[i] {
-			return -1
-		}
-		if left[i] > right[i] {
-			return 1
-		}
-	}
-	return 0
+	return response.URL, nil
 }
 
 func setErrorTooltip(err error) {
-	setVersionStatus("Ошибка проверки версии ПО")
 	systray.SetTooltip("Ошибка обновления: " + err.Error())
 }

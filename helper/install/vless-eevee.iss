@@ -1,12 +1,13 @@
 ; ============================================================
 ; vless-eevee — установщик для Windows (Inno Setup 6.3+).
 ;
-; Ставит helper.exe / xray.exe / geoip.dat / geosite.dat в
+; Ставит helper.exe / updater / xray.exe / geoip.dat / geosite.dat в
 ; %LOCALAPPDATA%\vless-eevee и регистрирует Native Messaging host
 ; для Chrome. БЕЗ прав администратора (PrivilegesRequired=lowest).
 ;
 ; Компилировать в папке, где рядом лежат helper.exe, xray.exe,
-; geoip.dat, geosite.dat (т.е. содержимое dist\win\).
+; vless-eevee-updater.exe, components.json, geoip.dat, geosite.dat
+; (т.е. содержимое dist\win\).
 ; Результат: vless-eevee-Setup.exe (не подписан — SmartScreen предупредит).
 ; ============================================================
 
@@ -43,6 +44,8 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
 Source: "helper.exe";  DestDir: "{app}"; Flags: ignoreversion
+Source: "vless-eevee-updater.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "components.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "xray.exe";    DestDir: "{app}"; Flags: ignoreversion
 Source: "geoip.dat";   DestDir: "{app}"; Flags: ignoreversion
 Source: "geosite.dat"; DestDir: "{app}"; Flags: ignoreversion

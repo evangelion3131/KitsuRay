@@ -1,5 +1,5 @@
 // vless-eevee helper — Native Messaging host для расширения.
-// Принимает команды start/stop/status, управляет процессом xray-core.
+// Принимает команды start/stop/status, управляет выбранным proxy-core.
 //
 // Протокол Native Messaging: 4 байта длины (little-endian) + JSON.
 package main
@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,8 +33,9 @@ import (
 type request struct {
 	ID                  int             `json:"id"`
 	Cmd                 string          `json:"cmd"`
-	Link                string          `json:"link,omitempty"`   // vless:// ссылка
-	Config              json.RawMessage `json:"config,omitempty"` // готовый конфиг xray
+	Core                string          `json:"core,omitempty"`
+	Link                string          `json:"link,omitempty"`   // proxy URI
+	Config              json.RawMessage `json:"config,omitempty"` // готовый Xray JSON-конфиг
 	URL                 string          `json:"url,omitempty"`    // адрес подписки для fetchSub
 	Version             string          `json:"version,omitempty"`
 	ClientID            string          `json:"clientId,omitempty"`
@@ -74,16 +74,20 @@ type response struct {
 var appVersion = "dev"
 
 var (
-	xrayCmd       *exec.Cmd
-	xrayPort      int
-	xrayDone      chan struct{} // закрывается, когда cmd.Wait() для xrayCmd завершился
-	handleMu      sync.Mutex
-	activeClients = make(map[string]time.Time)
-	activeServer  *serverMetadata
-	activeKey     string
+	coreCmd        *exec.Cmd
+	corePort       int
+	coreDone       chan struct{} // закрывается, когда cmd.Wait() для coreCmd завершился
+	coreConfigPath string
+	handleMu       sync.Mutex
+	activeClients  = make(map[string]time.Time)
+	activeServer   *serverMetadata
+	activeKey      string
 )
 
 func main() {
+	if err := cleanupOldExecutable(); err != nil {
+		fmt.Fprintln(os.Stderr, "cleanup previous helper binary:", err)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "-stop" {
 		client := &http.Client{Timeout: 2 * time.Second}
 		req, err := http.NewRequest(http.MethodPost, "http://"+workerAddress+"/shutdown", nil)
@@ -114,7 +118,7 @@ func main() {
 		return
 	}
 	var usingDaemon atomic.Bool
-	var localXrayUsed atomic.Bool
+	var localCoreUsed atomic.Bool
 	var requests sync.WaitGroup
 	for {
 		req, err := readMessage(os.Stdin)
@@ -124,8 +128,8 @@ func main() {
 				if usingDaemon.Load() {
 					_, _ = callDaemon(request{Cmd: "release", ClientID: clientID})
 				}
-				if localXrayUsed.Load() {
-					stopXray()
+				if localCoreUsed.Load() {
+					stopCore()
 				}
 				return
 			}
@@ -142,7 +146,7 @@ func main() {
 				} else {
 					resp = handle(req)
 					if req.Cmd == "start" && resp.OK {
-						localXrayUsed.Store(true)
+						localCoreUsed.Store(true)
 					}
 				}
 				writeMessage(os.Stdout, resp)
@@ -276,13 +280,13 @@ func handle(req request) response {
 		}
 		return response{ID: req.ID, OK: true, Body: body, Headers: headers}
 	case "latency":
-		ms, err := measureLatency(req.Link, req.Config, req.Server)
+		ms, err := measureLatency(req.Core, req.Link, req.Config, req.Server)
 		if err != nil {
 			return response{ID: req.ID, OK: false, Error: err.Error()}
 		}
 		return response{ID: req.ID, OK: true, MS: ms}
 	case "speed":
-		mbps, err := measureSpeed(req.Link, req.Config, req.Server, req.SpeedTestMB, req.SpeedTimeoutSeconds)
+		mbps, err := measureSpeed(req.Core, req.Link, req.Config, req.Server, req.SpeedTestMB, req.SpeedTimeoutSeconds)
 		if err != nil {
 			return response{ID: req.ID, OK: false, Error: err.Error()}
 		}
@@ -348,15 +352,15 @@ func handleConnectionRequest(req request) response {
 	switch req.Cmd {
 	case "start":
 		key := connectionKey(req)
-		port := xrayPort
+		port := corePort
 		if port == 0 || key != activeKey {
 			var err error
-			port, err = startXray(req.Link, req.Config, req.Server)
+			port, err = startCore(req.Core, req.Link, req.Config, req.Server)
 			if err != nil {
 				activeClients = make(map[string]time.Time)
 				activeServer = nil
 				activeKey = ""
-				stopXray()
+				stopCore()
 				return response{ID: req.ID, OK: false, Error: err.Error()}
 			}
 			activeKey = key
@@ -370,7 +374,7 @@ func handleConnectionRequest(req request) response {
 	case "stop", "release":
 		delete(activeClients, clientID)
 		if len(activeClients) == 0 {
-			stopXray()
+			stopCore()
 			activeServer = nil
 			activeKey = ""
 		}
@@ -387,14 +391,14 @@ func handleConnectionRequest(req request) response {
 
 func connectionStatus(id int, clientID string, ok bool) response {
 	state := "stopped"
-	if xrayPort > 0 {
+	if corePort > 0 {
 		state = "running"
 	}
 	_, clientConnected := activeClients[clientID]
 	return response{
 		ID:              id,
 		OK:              ok,
-		Port:            xrayPort,
+		Port:            corePort,
 		State:           state,
 		ClientConnected: clientConnected,
 		Server:          activeServer,
@@ -408,22 +412,22 @@ func expireClients() {
 			delete(activeClients, id)
 		}
 	}
-	if xrayExited() {
+	if coreExited() {
 		activeClients = make(map[string]time.Time)
 	}
-	if len(activeClients) == 0 && xrayPort != 0 {
-		stopXray()
+	if len(activeClients) == 0 && corePort != 0 {
+		stopCore()
 		activeServer = nil
 		activeKey = ""
 	}
 }
 
-func xrayExited() bool {
-	if xrayCmd == nil || xrayDone == nil {
+func coreExited() bool {
+	if coreCmd == nil || coreDone == nil {
 		return false
 	}
 	select {
-	case <-xrayDone:
+	case <-coreDone:
 		return true
 	default:
 		return false
@@ -431,8 +435,10 @@ func xrayExited() bool {
 }
 
 func connectionKey(req request) string {
-	data := req.Config
-	if len(data) > 0 {
+	prefix := []byte(normalizeCoreName(req.Core) + "\x00")
+	var data []byte
+	if len(req.Config) > 0 {
+		data = append([]byte(nil), req.Config...)
 		var config any
 		if json.Unmarshal(data, &config) == nil {
 			if normalized, err := json.Marshal(config); err == nil {
@@ -442,6 +448,7 @@ func connectionKey(req request) string {
 	} else {
 		data = []byte(strings.TrimSpace(req.Link))
 	}
+	data = append(prefix, data...)
 	var selected any
 	if req.Server != nil {
 		selected = struct {
@@ -502,12 +509,12 @@ func fetchSub(subURL string) (string, http.Header, error) {
 
 // --- latency (пинг через туннель) ---
 
-// measureLatency поднимает xray на временном порту для выбранного сервера,
+// measureLatency поднимает выбранное ядро на временном порту для сервера,
 // делает GET через его SOCKS до лёгкого эндпоинта и возвращает задержку в мс.
 // Работает независимо от активного подключения (свой порт, свой конфиг,
-// глобальный xrayCmd не трогает).
-func measureLatency(link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
-	port, cleanup, err := startTestProxy(link, raw, selected, "latency")
+// глобальный процесс подключения не трогает).
+func measureLatency(core, link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
+	port, cleanup, err := startTestProxy(core, link, raw, selected, "latency")
 	if err != nil {
 		return 0, err
 	}
@@ -534,9 +541,9 @@ func normalizeSpeedTestOptions(sizeMB, timeoutSeconds int) (int, time.Duration) 
 	return sizeMB, time.Duration(timeoutSeconds) * time.Second
 }
 
-func measureSpeed(link string, raw json.RawMessage, selected *serverMetadata, sizeMB, timeoutSeconds int) (float64, error) {
+func measureSpeed(core, link string, raw json.RawMessage, selected *serverMetadata, sizeMB, timeoutSeconds int) (float64, error) {
 	sizeMB, timeout := normalizeSpeedTestOptions(sizeMB, timeoutSeconds)
-	port, cleanup, err := startTestProxy(link, raw, selected, "speed")
+	port, cleanup, err := startTestProxy(core, link, raw, selected, "speed")
 	if err != nil {
 		return 0, err
 	}
@@ -545,58 +552,32 @@ func measureSpeed(link string, raw json.RawMessage, selected *serverMetadata, si
 	return socks5Download(port, "speed.cloudflare.com", fmt.Sprintf("/__down?bytes=%d", sizeBytes), sizeBytes, timeout)
 }
 
-func startTestProxy(link string, raw json.RawMessage, selected *serverMetadata, purpose string) (int, func(), error) {
-	var cfg *xrayConfig
-	var err error
-	if len(raw) > 0 {
-		cfg, err = adoptConfig(raw, selected)
-	} else {
-		cfg, err = buildConfig(link)
-	}
+func startTestProxy(core, link string, raw json.RawMessage, selected *serverMetadata, purpose string) (int, func(), error) {
+	adapter, err := getCoreAdapter(core)
 	if err != nil {
-		return 0, nil, fmt.Errorf("конфиг: %w", err)
+		return 0, nil, err
 	}
-
 	port, err := freePort()
 	if err != nil {
 		return 0, nil, err
 	}
-	cfg.setInboundPort(port)
-
 	dir, err := workDir()
 	if err != nil {
 		return 0, nil, err
 	}
-	// Отдельное имя файла на порт — чтобы не затирать active-config.json
-	// работающего подключения.
-	cfgPath := filepath.Join(dir, fmt.Sprintf("%s-%d.json", purpose, port))
-	data, err := json.MarshalIndent(cfg.root, "", "  ")
+	cfgPath, err := writeCoreConfig(adapter, link, raw, selected, port, dir, fmt.Sprintf("%s-%d", purpose, port))
 	if err != nil {
-		return 0, nil, fmt.Errorf("сериализация конфига: %w", err)
+		return 0, nil, fmt.Errorf("конфиг: %w", err)
 	}
-	if err := os.WriteFile(cfgPath, data, 0600); err != nil {
-		return 0, nil, fmt.Errorf("запись конфига: %w", err)
-	}
-
-	xrayPath, err := findXray()
+	cmd, coreLog, err := startCoreProcess(adapter, cfgPath, dir)
 	if err != nil {
 		_ = os.Remove(cfgPath)
 		return 0, nil, err
 	}
-
-	var xrayLog bytes.Buffer
-	cmd := exec.Command(xrayPath, "run", "-c", cfgPath)
-	cmd.Stdout = &xrayLog
-	cmd.Stderr = &xrayLog
-	hideWindow(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = os.Remove(cfgPath)
-		return 0, nil, fmt.Errorf("запуск xray: %w", err)
-	}
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 
-	// Ждём, пока SOCKS-порт поднимется (до 4 секунд), или xray упадёт.
+	// Ждём, пока SOCKS-порт поднимется (до 4 секунд), или ядро упадёт.
 	deadline := time.Now().Add(4 * time.Second)
 	for {
 		conn, derr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
@@ -607,14 +588,14 @@ func startTestProxy(link string, raw json.RawMessage, selected *serverMetadata, 
 		select {
 		case <-done:
 			_ = os.Remove(cfgPath)
-			return 0, nil, fmt.Errorf("xray не запустился: %s", shortTail(&xrayLog))
+			return 0, nil, fmt.Errorf("%s не запустился: %s", adapter.Name(), shortTail(coreLog))
 		default:
 		}
 		if time.Now().After(deadline) {
 			_ = cmd.Process.Kill()
 			<-done
 			_ = os.Remove(cfgPath)
-			return 0, nil, fmt.Errorf("xray не поднялся за отведённое время")
+			return 0, nil, fmt.Errorf("%s не поднялся за отведённое время", adapter.Name())
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -763,7 +744,7 @@ func socks5Connect(socksPort int, host string, port int, timeout time.Duration) 
 	return conn, start, nil
 }
 
-// shortTail — короткий хвост вывода xray для компактных ошибок (latency).
+// shortTail — короткий хвост вывода ядра для компактных ошибок (latency).
 func shortTail(log *bytes.Buffer) string {
 	s := strings.TrimSpace(log.String())
 	if r := []rune(s); len(r) > 160 {
@@ -775,27 +756,14 @@ func shortTail(log *bytes.Buffer) string {
 	return s
 }
 
-// --- xray management ---
+// --- proxy core lifecycle ---
 
-func startXray(link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
-	preferredPort := xrayPort
-	stopXray()
-
-	var cfg *xrayConfig
-	var err error
-	if len(raw) > 0 {
-		// Подписка отдала готовый конфиг xray — используем его как есть,
-		// подменив только inbound на наш локальный SOCKS.
-		cfg, err = adoptConfig(raw, selected)
-		if err != nil {
-			return 0, fmt.Errorf("конфиг из подписки: %w", err)
-		}
-	} else {
-		cfg, err = buildConfig(link)
-		if err != nil {
-			return 0, fmt.Errorf("разбор ссылки: %w", err)
-		}
+func startCore(name, link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
+	adapter, err := getCoreAdapter(name)
+	if err != nil {
+		return 0, err
 	}
+	preferredPort := corePort
 
 	port := preferredPort
 	if port == 0 {
@@ -804,105 +772,79 @@ func startXray(link string, raw json.RawMessage, selected *serverMetadata) (int,
 			return 0, fmt.Errorf("не найден свободный порт: %w", err)
 		}
 	}
-	cfg.setInboundPort(port)
-
 	dir, err := workDir()
 	if err != nil {
 		return 0, err
 	}
-	cfgPath := filepath.Join(dir, "active-config.json")
-	data, _ := json.MarshalIndent(cfg.root, "", "  ")
-	if err := os.WriteFile(cfgPath, data, 0600); err != nil {
-		return 0, fmt.Errorf("запись конфига: %w", err)
-	}
-
-	xrayPath, err := findXray()
+	cfgPath, err := writeCoreConfig(adapter, link, raw, selected, port, dir, "active-config")
 	if err != nil {
+		return 0, fmt.Errorf("конфиг %s: %w", adapter.Name(), err)
+	}
+	stopCore()
+	cmd, coreLog, err := startCoreProcess(adapter, cfgPath, dir)
+	if err != nil {
+		_ = os.Remove(cfgPath)
 		return 0, err
 	}
 
-	var xrayLog bytes.Buffer
-	cmd := exec.Command(xrayPath, "run", "-c", cfgPath)
-	// Перехватываем вывод xray. stdout и stderr — в один буфер: при одинаковом
-	// writer'е os/exec сериализует записи (гонки нет), а причина сбоя у xray
-	// может уйти в любой из потоков. По этому буферу и покажем, на что он ругается.
-	cmd.Stdout = &xrayLog
-	cmd.Stderr = &xrayLog
-	hideWindow(cmd)
-	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("запуск xray: %w", err)
-	}
-
 	// cmd.Wait() в фоне: реапит процесс, дописывает вывод в буфер и закрывает
-	// канал. Он — единственный владелец Wait; stopXray ждёт этот канал.
+	// канал. Он — единственный владелец Wait; stopCore ждёт этот канал.
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 
-	// Ждём, пока SOCKS-порт начнёт слушаться (до 5 секунд) — или xray упадёт.
+	// Ждём, пока SOCKS-порт начнёт слушаться (до 5 секунд) — или ядро упадёт.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		conn, derr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
 		if derr == nil {
 			conn.Close()
-			xrayCmd = cmd
-			xrayPort = port
-			xrayDone = done
+			coreCmd = cmd
+			corePort = port
+			coreDone = done
+			coreConfigPath = cfgPath
 			return port, nil
 		}
-		// процесс мог сразу упасть (битый конфиг/ссылка) — не ждём весь таймаут
+		// Процесс мог сразу упасть (битый конфиг/ссылка) — не ждём весь таймаут.
 		select {
 		case <-done:
-			return 0, xrayStartError(&xrayLog)
+			_ = os.Remove(cfgPath)
+			return 0, coreStartError(adapter.Name(), coreLog)
 		default:
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
 	_ = cmd.Process.Kill()
 	<-done // дождёмся, пока cmd.Wait() допишет буфер, прежде чем читать его
-	return 0, xrayStartError(&xrayLog)
+	_ = os.Remove(cfgPath)
+	return 0, coreStartError(adapter.Name(), coreLog)
 }
 
-// xrayStartError формирует ошибку запуска, вкладывая последние ~500 символов
-// вывода xray — обычно там и лежит настоящая причина (битый reality-ключ,
-// недоступный сервер, ошибка конфига).
-func xrayStartError(log *bytes.Buffer) error {
+func coreStartError(core string, log *bytes.Buffer) error {
 	out := strings.TrimSpace(log.String())
 	if out == "" {
-		return fmt.Errorf("xray не поднялся — проверьте ссылку (xray ничего не вывел)")
+		return fmt.Errorf("%s не поднялся (ядро ничего не вывело)", core)
 	}
 	const max = 500
 	if r := []rune(out); len(r) > max {
 		out = "…" + string(r[len(r)-max:])
 	}
-	return fmt.Errorf("xray не поднялся:\n%s", out)
+	return fmt.Errorf("%s не поднялся:\n%s", core, out)
 }
 
-func stopXray() {
-	if xrayCmd != nil && xrayCmd.Process != nil {
-		_ = xrayCmd.Process.Kill()
-		if xrayDone != nil {
-			<-xrayDone // cmd.Wait() выполняется в фоне — дождёмся реапа, не зовём Wait повторно
+func stopCore() {
+	if coreCmd != nil && coreCmd.Process != nil {
+		_ = coreCmd.Process.Kill()
+		if coreDone != nil {
+			<-coreDone
 		}
 	}
-	xrayCmd = nil
-	xrayPort = 0
-	xrayDone = nil
-}
-
-func findXray() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
+	coreCmd = nil
+	corePort = 0
+	coreDone = nil
+	if coreConfigPath != "" {
+		_ = os.Remove(coreConfigPath)
+		coreConfigPath = ""
 	}
-	name := "xray"
-	if runtime.GOOS == "windows" {
-		name = "xray.exe"
-	}
-	p := filepath.Join(filepath.Dir(exe), name)
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("не найден %s рядом с helper'ом (%s)", name, p)
-	}
-	return p, nil
 }
 
 func workDir() (string, error) {

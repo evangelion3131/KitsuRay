@@ -3,7 +3,7 @@
 // Схема chrome.storage.local (v2):
 //   subs       [{ id, url, fragment, autoName, customName, servers, updatedAt,
 //                 lastAttemptAt, error, info, skipped, total }]
-//   manual     [server]            — серверы, добавленные вручную (vless://)
+//   manual     [server]            — серверы, добавленные вручную по ссылкам proxy
 //   selected   { src, key } | null — src: id подписки или "manual"
 //   favorites  [serverKey]
 //   settings   см. DEFAULT_SETTINGS
@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   intervalHours: 4,
   updateOnStart: true,
   autoConnect: false,
+  core: "sing-box",
+  leakProtection: true,
   showTech: true,
   speedTestMB: 1,
   speedTimeoutSeconds: 3,
@@ -34,9 +36,10 @@ const KEYS = ["subs", "manual", "selected", "favorites", "settings", "ui"];
 export function sanitizeSettings(s) {
   const out = { ...DEFAULT_SETTINGS, bypassHosts: [] };
   if (!s || typeof s !== "object") return out;
-  for (const k of ["autoUpdate", "updateOnStart", "autoConnect", "showTech"]) {
+  for (const k of ["autoUpdate", "updateOnStart", "autoConnect", "leakProtection", "showTech"]) {
     if (typeof s[k] === "boolean") out[k] = s[k];
   }
+  if (["xray", "sing-box", "mihomo"].includes(s.core)) out.core = s.core;
   if (INTERVALS.includes(Number(s.intervalHours))) out.intervalHours = Number(s.intervalHours);
   const speedTestMB = Number(s.speedTestMB);
   if (SPEED_TEST_SIZES_MB.includes(speedTestMB)) {
@@ -103,13 +106,20 @@ export function mutate(keys, fn) {
 
 // Полный ключ: отличает серверы с одинаковым host:port, но разным именем.
 export function serverKey(s) {
-  return [s.kind || "link", s.protocol || "vless", s.host, s.port, s.name, s.uuid || ""].join("|");
+  return [
+    s.kind || "link", s.protocol || "vless", s.host, s.port, s.name,
+    s.uuid || "", s.username || "", s.password || "", s.method || "",
+    s.ssrProtocol || "", s.obfs || ""
+  ].join("|");
 }
 
 // Мягкий ключ: чтобы пережить переименование сервера провайдером.
 export function looseKey(s) {
   if (s.configProfile) return ["xray-profile", s.name].join("|");
-  return [s.protocol || "vless", s.host, Number(s.port)].join("|");
+  return [
+    s.protocol || "vless", s.host, Number(s.port), s.uuid || "", s.username || "",
+    s.password || "", s.method || "", s.ssrProtocol || "", s.obfs || ""
+  ].join("|");
 }
 
 // Ключ по метаданным подключения (state.server их и хранит).
@@ -184,6 +194,7 @@ export function createSub(rawUrl) {
     error: "",
     info: null,
     skipped: 0,
+    skippedSchemes: [],
     total: 0
   };
 }

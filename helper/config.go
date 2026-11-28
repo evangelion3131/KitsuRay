@@ -66,6 +66,25 @@ func adoptConfig(raw []byte, selected *serverMetadata) (*xrayConfig, error) {
 	return &xrayConfig{root: root}, nil
 }
 
+func xrayOutboundsForCore(raw []byte, selected *serverMetadata) ([]any, error) {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, fmt.Errorf("не удалось разобрать JSON: %w", err)
+	}
+	outbounds, ok := root["outbounds"].([]any)
+	if !ok || len(outbounds) == 0 {
+		return nil, fmt.Errorf("в конфиге нет outbounds")
+	}
+	if selected == nil || selected.ConfigProfile {
+		return outbounds, nil
+	}
+	if err := selectConfigOutbound(root, selected); err != nil {
+		return nil, err
+	}
+	outbounds = root["outbounds"].([]any)
+	return []any{outbounds[0]}, nil
+}
+
 var serviceOutboundProtocols = map[string]bool{
 	"freedom":   true,
 	"blackhole": true,
@@ -261,7 +280,7 @@ func buildConfig(link string) (*xrayConfig, error) {
 		portStr = "443"
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil || uuid == "" || host == "" {
+	if err != nil || port < 1 || port > 65535 || uuid == "" || host == "" {
 		return nil, fmt.Errorf("в ссылке нет uuid/адреса/порта")
 	}
 
@@ -321,6 +340,24 @@ func buildConfig(link string) (*xrayConfig, error) {
 		stream["grpcSettings"] = map[string]any{
 			"serviceName": q.Get("serviceName"),
 		}
+	case "xhttp", "splithttp":
+		xhttpSettings := map[string]any{
+			"path": def(q.Get("path"), "/"),
+		}
+		if host := q.Get("host"); host != "" {
+			xhttpSettings["host"] = host
+		}
+		if mode := q.Get("mode"); mode != "" {
+			xhttpSettings["mode"] = mode
+		}
+		if extra := q.Get("extra"); extra != "" {
+			var values map[string]any
+			if err := json.Unmarshal([]byte(extra), &values); err != nil {
+				return nil, fmt.Errorf("XHTTP extra в ссылке содержит некорректный JSON")
+			}
+			xhttpSettings["extra"] = values
+		}
+		stream["xhttpSettings"] = xhttpSettings
 	case "tcp":
 		if q.Get("headerType") == "http" {
 			stream["tcpSettings"] = map[string]any{

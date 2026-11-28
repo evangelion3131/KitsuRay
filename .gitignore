@@ -36,3 +36,7 @@ scratchpad/
 
 # ключ подписи расширения
 *.pem
+
+# Python cache files
+__pycache__/
+*.pyc

@@ -60,6 +60,33 @@ func TestWorkDirHonorsWorkerDataDir(t *testing.T) {
 	}
 }
 
+func TestStopCoreDoesNotDeleteNextActiveConfig(t *testing.T) {
+	dir := t.TempDir()
+	link := "vless://11111111-1111-4111-8111-111111111111@node.example:443?security=none&type=tcp#test"
+	oldConfigPath, err := writeCoreConfig(xrayAdapter{}, link, nil, nil, 1080, dir, "active-config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextConfigPath, err := writeCoreConfig(xrayAdapter{}, link, nil, nil, 1080, dir, "active-config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldConfigPath == nextConfigPath {
+		t.Fatalf("successive configs share path %q", oldConfigPath)
+	}
+
+	oldCmd, oldPort, oldDone, oldPath := coreCmd, corePort, coreDone, coreConfigPath
+	coreCmd, corePort, coreDone, coreConfigPath = nil, 0, nil, oldConfigPath
+	t.Cleanup(func() {
+		coreCmd, corePort, coreDone, coreConfigPath = oldCmd, oldPort, oldDone, oldPath
+	})
+
+	stopCore()
+	if _, err := os.Stat(nextConfigPath); err != nil {
+		t.Fatalf("stopping previous core removed next config %q: %v", nextConfigPath, err)
+	}
+}
+
 func TestRecordExtensionVersion(t *testing.T) {
 	dir := t.TempDir()
 	old := workerDataDir
@@ -231,15 +258,15 @@ func TestDaemonRejectsSecondListener(t *testing.T) {
 }
 
 func TestStopKeepsSharedTunnelUntilLastClientDisconnects(t *testing.T) {
-	oldPort, oldCmd, oldDone := xrayPort, xrayCmd, xrayDone
+	oldPort, oldCmd, oldDone := corePort, coreCmd, coreDone
 	oldClients, oldServer, oldKey := activeClients, activeServer, activeKey
 	t.Cleanup(func() {
-		xrayPort, xrayCmd, xrayDone = oldPort, oldCmd, oldDone
+		corePort, coreCmd, coreDone = oldPort, oldCmd, oldDone
 		activeClients, activeServer, activeKey = oldClients, oldServer, oldKey
 	})
 
-	xrayCmd, xrayDone = nil, nil
-	xrayPort = 1080
+	coreCmd, coreDone = nil, nil
+	corePort = 1080
 	activeClients = map[string]time.Time{
 		"profile-a": time.Now(),
 		"profile-b": time.Now(),
@@ -262,10 +289,10 @@ func TestStopKeepsSharedTunnelUntilLastClientDisconnects(t *testing.T) {
 }
 
 func TestStartingSameConfigReusesSharedTunnel(t *testing.T) {
-	oldPort, oldCmd, oldDone := xrayPort, xrayCmd, xrayDone
+	oldPort, oldCmd, oldDone := corePort, coreCmd, coreDone
 	oldClients, oldServer, oldKey := activeClients, activeServer, activeKey
 	t.Cleanup(func() {
-		xrayPort, xrayCmd, xrayDone = oldPort, oldCmd, oldDone
+		corePort, coreCmd, coreDone = oldPort, oldCmd, oldDone
 		activeClients, activeServer, activeKey = oldClients, oldServer, oldKey
 	})
 
@@ -276,8 +303,9 @@ func TestStartingSameConfigReusesSharedTunnel(t *testing.T) {
 		Config:   json.RawMessage(`{"outbounds":[{"protocol":"vless"}]}`),
 		Server:   &serverMetadata{Name: "Same server", Host: "example.com", Port: 443, Protocol: "vless"},
 	}
-	xrayCmd, xrayDone = nil, nil
-	xrayPort = 1080
+
+	coreCmd, coreDone = nil, nil
+	corePort = 1080
 	activeClients = map[string]time.Time{"profile-a": time.Now()}
 	activeServer = &serverMetadata{Name: "Previous label", Host: "example.com", Port: 443, Protocol: "vless"}
 	activeKey = connectionKey(req)
@@ -296,5 +324,21 @@ func TestStartingSameConfigReusesSharedTunnel(t *testing.T) {
 	res = handle(request{ID: 2, Cmd: "status", ClientID: "profile-a"})
 	if !res.ClientConnected || res.Server == nil || res.Server.Name != "Same server" {
 		t.Fatalf("other profile status = %+v, want synchronized server", res)
+	}
+}
+
+func TestConnectionKeyIncludesSelectedCore(t *testing.T) {
+	xray := request{Core: "xray", Link: "vless://example"}
+	singBox := request{Core: "sing-box", Link: xray.Link}
+	if connectionKey(xray) == connectionKey(singBox) {
+		t.Fatal("different cores have the same connection key")
+	}
+}
+
+func TestConnectionKeyNormalizesRawConfigJSON(t *testing.T) {
+	first := request{Core: "xray", Config: json.RawMessage(`{"outbounds":[{"protocol":"vless"}]}`)}
+	second := request{Core: "xray", Config: json.RawMessage(`{ "outbounds" : [ { "protocol" : "vless" } ] }`)}
+	if connectionKey(first) != connectionKey(second) {
+		t.Fatal("equivalent raw configs have different connection keys")
 	}
 }

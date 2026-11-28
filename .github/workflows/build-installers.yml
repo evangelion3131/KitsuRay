@@ -37,7 +37,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: installer-linux-${{ matrix.arch }}
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/*.portable.tar.gz
+            dist/components-linux-${{ matrix.arch }}.json
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -46,6 +49,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: helper/go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -60,12 +66,40 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows-x64
-          path: dist/*.msi
+          path: |
+            dist/*.msi
+            dist/*.portable.zip
+            dist/components-windows-x64.json
+          if-no-files-found: error
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-13
+          - arch: arm64
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: helper/go.mod
+      - name: Build macOS package and portable archive
+        run: bash helper/packaging/build-macos-pkg.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos-${{ matrix.arch }}
+          path: |
+            dist/*.pkg
+            dist/*.portable.tar.gz
+            dist/components-macos-${{ matrix.arch }}.json
           if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,22 +137,102 @@ jobs:
               raise SystemExit(f"invalid release tag: {tag}")
           if tag != f"v{version}":
               raise SystemExit(f"release tag {tag} does not match extension version {version}")
+          component_files = sorted(Path("dist").glob("components-*.json"))
+          if not component_files:
+              raise SystemExit("portable builds did not provide components.json")
+          components = json.loads(component_files[0].read_text())
+          components["extension"] = version
+          for path in component_files[1:]:
+              other = json.loads(path.read_text())
+              other["extension"] = version
+              if other != components:
+                  raise SystemExit(f"component versions differ in {path.name}")
+          Path("dist/manifest.json").write_text(json.dumps({
+              "version": version,
+              "components": components,
+          }, indent=2) + "\n")
           PY
+          rm dist/components-*.json
+          (cd dist && sha256sum *.deb *.msi *.pkg *.portable.tar.gz *.portable.zip vless-eevee.extension.zip manifest.json > checksums.txt)
       - name: Create release and upload packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          NOTES=$(cat <<'EOF'
-          ## Что нового
+          NOTES=$(python3 - <<'PY'
+          import json
+          from pathlib import Path
 
-          - Добавлены трей helper и проверка обновлений компонентов.
-          - Добавлены настройки размера и таймаута проверки скорости.
-          - Улучшена синхронизация подписок и исправлено падение окна расширения при обновлении хранилища.
-          - Для Linux helper использует системный DNS resolver.
-          - Расширение загружается распакованным из ZIP; автоматическая установка CRX удалена.
-          EOF
+          release = json.loads(Path("dist/manifest.json").read_text())
+          version = release["version"]
+          components = release["components"]
+          cores = components["cores"]
+          geo = components["geo"]
+          print(f"""## vless-eevee {version}
+
+          ### Что нового
+
+          **Менеджер обновлений.** Теперь обновлять Worker, ядра и расширение можно
+          из отдельного окна, без ручного скачивания и переустановки.
+
+          - Пункт «Менеджер обновлений» в меню трея открывает окно приложения
+            с версиями компонентов (Worker, Xray, sing-box, Mihomo, geoip.dat,
+            geosite.dat, расширение): установленная, доступная и статус.
+          - Кнопки «Проверить» и «Обновить», прогресс и журнал установки.
+          - Папка распакованного расширения задаётся в том же окне («Обзор»).
+          - Перед заменой файлов проверяется SHA-256 из релиза, при ошибке
+            установка откатывается, файлы остаются прежними.
+          - Компоненты обновляются независимо: если нет прав на запись в папку
+            Worker, расширение всё равно обновится.
+          - После обновления расширения его нужно перезагрузить вручную
+            в `chrome://extensions`.
+
+          **Меню трея упрощено:** «Менеджер обновлений», «О программе», «Выход».
+
+          **Для скриптов:** консольный режим `vless-eevee-updater --check` и `--apply`
+          с JSON-выводом и кодами выхода описан в README.
+
+          ### Важно знать
+
+          - **Обновить можно только установку в папке пользователя** (portable или
+            ручная установка: `~/.local/share/vless-eevee`, `%LOCALAPPDATA%\\vless-eevee`).
+            Версии из пакетов (`.deb`, `.msi`, `.pkg`) лежат в системных папках,
+            и менеджер не повышает права: Worker и ядра там не обновятся, для них
+            нужно ставить новый пакет. Расширение, если оно лежит в пользовательской
+            папке, обновляется в любом случае.
+          - Чтобы пользоваться менеджером, нужно один раз поставить эту версию вручную.
+            Прежние версии обновляться через него не умеют.
+          - Расширение распространяется распакованным (ZIP), как и раньше.
+            Сборка CRX больше не используется.
+
+          ### Файлы релиза
+
+          | Файл | Для чего |
+          |---|---|
+          | `vless-eevee.v{version}.linux.amd64.deb`, `vless-eevee.v{version}.linux.arm64.deb` | Установка в систему, Linux |
+          | `vless-eevee.v{version}.windows.x64.msi` | Установка в систему, Windows |
+          | `vless-eevee.v{version}.macos.x64.pkg`, `vless-eevee.v{version}.macos.arm64.pkg` | Установка в систему, macOS |
+          | `vless-eevee.linux.<amd64-or-arm64>.portable.tar.gz` | Portable-версия Linux, поддерживает обновление из менеджера |
+          | `vless-eevee.windows.x64.portable.zip` | Portable-версия Windows, поддерживает обновление из менеджера |
+          | `vless-eevee.macos.<x64-or-arm64>.portable.tar.gz` | Portable-версия macOS, поддерживает обновление из менеджера |
+          | `vless-eevee.extension.zip` | Расширение для браузера |
+          | `checksums.txt`, `manifest.json` | Служебные файлы, по ним работает менеджер обновлений, не удалять |
+
+          ### Установка расширения
+
+          1. Распакуйте `vless-eevee.extension.zip` в постоянную папку.
+          2. Откройте `chrome://extensions`, включите режим разработчика и нажмите
+             «Загрузить распакованное расширение».
+          3. Эту же папку укажите в менеджере обновлений, чтобы расширение
+             обновлялось вместе с остальным.
+
+          ### Версии компонентов
+
+          Worker: {components["helper"]} · Расширение: {components["extension"]} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
+          · Mihomo: {cores["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
+          """)
+          PY
           )
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GH_REPO" --title "$TAG" --notes "$NOTES"

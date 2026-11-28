@@ -49,7 +49,7 @@
     <main class="list-pane">
       <section class="add">
         <input id="linkInput" type="text" spellcheck="false"
-               placeholder="Ссылка-подписка или vless://" />
+               placeholder="Ссылка-подписка или ссылка на прокси" />
         <button id="addBtn" title="Добавить">+</button>
       </section>
 
@@ -123,10 +123,28 @@
         <div class="set-card">
           <label class="row">
             <span class="row-text">
+              <span class="row-title">Ядро прокси</span>
+              <span class="row-desc">По умолчанию sing-box: VLESS, VMess, Trojan, SS, SOCKS и HTTP; Mihomo также поддерживает SSR. При несовместимости предложит подходящее ядро</span>
+            </span>
+            <select id="optCore" class="select setting-select" aria-label="Ядро прокси">
+              <option value="sing-box">sing-box (по умолчанию)</option>
+              <option value="xray">Xray</option>
+              <option value="mihomo">Mihomo</option>
+            </select>
+          </label>
+          <label class="row">
+            <span class="row-text">
               <span class="row-title">Подключаться при запуске браузера</span>
               <span class="row-desc">К тому серверу, к которому вы подключались последним</span>
             </span>
             <span class="switch"><input type="checkbox" id="optAutoConnect"><span class="track"></span></span>
+          </label>
+          <label class="row">
+            <span class="row-text">
+              <span class="row-title">Защита от DNS и WebRTC утечек</span>
+              <span class="row-desc">Отключает DNS-предзагрузку и WebRTC UDP в обход прокси, пока подключено</span>
+            </span>
+            <span class="switch"><input type="checkbox" id="optLeakProtection"><span class="track"></span></span>
           </label>
         </div>
       </div>
@@ -228,7 +246,7 @@
           <div class="row static">
             <span class="row-text">
               <span class="row-title">Сбросить все данные</span>
-              <span class="row-desc">Удалит подписки, серверы, избранное и настройки</span>
+              <span class="row-desc">Удалит подписки, серверы, избранное и настройки. Сразу после сброса его можно отменить</span>
             </span>
             <button id="resetBtn" class="ghost small danger">Сбросить</button>
           </div>
@@ -245,7 +263,7 @@
   <section id="onboard" hidden>
     <h2 class="ob-title">Нужно установить приложение</h2>
     <p class="ob-text">
-      Браузер сам не умеет подключаться к VLESS-серверам. Небольшое приложение-помощник
+      Браузер сам не умеет подключаться к proxy-серверам. Небольшое приложение-помощник
       делает эту работу: расширение отдаёт ему команды, а оно поднимает туннель.
       Ставится один раз.
     </p>

@@ -19,6 +19,12 @@ data. Everything stays on your own device.
 - **Proxy settings** are applied only within your Chrome browser, using
   Chrome's `proxy` API. They affect only your browser, not the rest of your
   system.
+- When leak protection is enabled (the default), the extension temporarily
+  disables Chrome DNS preloading and WebRTC UDP outside the proxy while
+  connected. It restores the browser's previous settings when you disconnect.
+  DNS prefetch explicitly requested by a web page and direct-connection
+  exceptions may still bypass the proxy; this is not a guarantee against every
+  browser-level leak.
 - When you open the extension popup, it can read the active tab's hostname so
   you can add that site to the direct-connection exceptions. Only the hostname
   is stored locally; page content and browsing history are not read.
@@ -47,6 +53,11 @@ browser traffic passes through the proxy server **you** configured; that
 server is operated by you or your chosen provider, not by the developer of
 this extension. Sites added to the direct-connection exceptions are reached
 without the proxy, as with ordinary browsing.
+
+If the helper stops responding while connected, the extension keeps the
+browser pointed at the local proxy instead of silently switching to a direct
+connection. Internet access may therefore remain unavailable until you
+disconnect explicitly or restart the browser.
 
 ## Open source
 

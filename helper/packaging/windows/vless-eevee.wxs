@@ -5,6 +5,7 @@
     Version="$(var.AppVersion)"
     UpgradeCode="{B7E4C2A1-3F5D-4A6E-9C8B-1D2E3F4A5B6C}"
     Scope="perMachine">
+    <Icon Id="VlessEeveeIcon" SourceFile="$(var.PayloadDir)\icon.ico" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of vless-eevee is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <CustomAction
@@ -50,8 +51,20 @@
       <Component Id="Xray" Guid="*">
         <File Source="$(var.PayloadDir)\xray.exe" KeyPath="yes" />
       </Component>
+      <Component Id="SingBox" Guid="*">
+        <File Source="$(var.PayloadDir)\sing-box.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Mihomo" Guid="*">
+        <File Source="$(var.PayloadDir)\mihomo.exe" KeyPath="yes" />
+      </Component>
       <Component Id="Tray" Guid="*">
         <File Id="TrayExe" Source="$(var.PayloadDir)\tray.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Updater" Guid="*">
+        <File Source="$(var.PayloadDir)\vless-eevee-updater.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ComponentsMetadata" Guid="*">
+        <File Source="$(var.PayloadDir)\components.json" KeyPath="yes" />
       </Component>
       <Component Id="GeoIP" Guid="*">
         <File Source="$(var.PayloadDir)\geoip.dat" KeyPath="yes" />
@@ -87,6 +100,7 @@
         Id="VlessEeveeStartMenuShortcut"
         Name="vless-eevee"
         Target="[#TrayExe]"
+        Icon="VlessEeveeIcon"
         WorkingDirectory="INSTALLFOLDER" />
       <RemoveFolder
         Id="RemoveApplicationProgramsFolder"

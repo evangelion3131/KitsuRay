@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/favicon.ico">
+  <title>Менеджер обновлений — vless-eevee</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      --bg: #f5f6fa; --panel: #fff; --text: #20232b; --muted: #656b78;
+      --line: #dfe2e9; --accent: #6d42c7; --accent-text: #fff;
+      --notice: #fff5d8; --notice-text: #694d00; --error: #a32626;
+      --log: #171923; --log-text: #e8eaf2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14151a; --panel: #1e2028; --text: #f2f3f7; --muted: #a4a8b4;
+        --line: #363945; --accent: #a78bfa; --accent-text: #181225;
+        --notice: #392f16; --notice-text: #ffe8a3; --error: #ff9a9a;
+        --log: #101116; --log-text: #e8eaf2;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    main { width: min(940px, 100%); margin: 0 auto; padding: 28px 20px 48px; }
+    header { display: flex; justify-content: space-between; align-items: start; gap: 20px; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 32px); line-height: 1.2; }
+    h2 { margin: 28px 0 12px; font-size: 18px; }
+    p { margin: 7px 0; color: var(--muted); }
+    .panel { margin-top: 20px; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+    .panel > h2 { margin-top: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 10px; }
+    button { border: 0; border-radius: 9px; padding: 10px 16px; background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 650; cursor: pointer; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 560px; }
+    th, td { padding: 10px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; font-weight: 650; }
+    td.version { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+    .path-row { display: flex; gap: 10px; margin-top: 12px; }
+    input { min-width: 0; flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+    .notice { margin-top: 14px; padding: 12px 14px; border-radius: 9px; background: var(--notice); color: var(--notice-text); }
+    .notice[hidden] { display: none; }
+    .error { color: var(--error); }
+    .muted { color: var(--muted); }
+    #progress { height: 7px; overflow: hidden; border-radius: 9px; background: var(--line); margin: 15px 0 8px; }
+    #progress span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .25s ease; }
+    #progress.running span { width: 38%; animation: slide 1.25s ease-in-out infinite alternate; }
+    @keyframes slide { from { transform: translateX(0); } to { transform: translateX(165%); } }
+    #log { min-height: 70px; max-height: 220px; overflow: auto; margin: 10px 0 0; padding: 12px; border-radius: 9px; background: var(--log); color: var(--log-text); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    #notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (max-width: 580px) {
+      main { padding: 20px 12px 32px; }
+      .panel { padding: 14px 12px; }
+      .path-row { flex-direction: column; }
+      .path-row button { align-self: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Менеджер обновлений</h1>
+        <p>vless-eevee · Worker, ядра, geo-файлы и распакованное расширение</p>
+      </div>
+    </header>
+
+    <div id="release-source" class="notice" hidden></div>
+
+    <section class="panel" aria-labelledby="components-title">
+      <h2 id="components-title">Компоненты</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Компонент</th><th>Установлено</th><th>Доступно</th><th>Статус</th></tr></thead>
+          <tbody id="components"></tbody>
+        </table>
+      </div>
+      <p id="install-path" class="muted"></p>
+      <div id="install-permission-notice" class="notice" hidden>
+        Установка из пакета (deb/msi/pkg) лежит в системной папке, и обновить её из этого окна нельзя. Переустановите пакет или используйте ручную установку в папку пользователя.
+      </div>
+      <div class="actions">
+        <button id="check">Проверить</button>
+        <button id="apply" disabled>Обновить</button>
+      </div>
+      <div id="progress" aria-label="Прогресс обновления"><span></span></div>
+      <p id="message" aria-live="polite">Загрузка состояния…</p>
+      <pre id="log" aria-label="Журнал обновления"></pre>
+    </section>
+
+    <section class="panel" aria-labelledby="extension-title">
+      <h2 id="extension-title">Папка расширения</h2>
+      <p>Укажите ту же распакованную папку, которая загружена в браузере.</p>
+      <div class="path-row">
+        <input id="extension-dir" type="text" autocomplete="off" placeholder="Папка не выбрана">
+        <button id="browse" class="secondary">Обзор</button>
+      </div>
+      <p id="extension-access" class="muted"></p>
+      <div id="reload" class="notice" hidden>
+        Расширение обновлено. Перезагрузите его на <strong>chrome://extensions</strong>.
+      </div>
+    </section>
+
+    <section class="panel" id="release-notes-panel" hidden>
+      <h2>Заметки к релизу</h2>
+      <p id="notes"></p>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const token = new URLSearchParams(location.search).get("t") || "";
+    const names = [
+      ["helper", "Worker"], ["xray", "Xray"], ["sing-box", "sing-box"],
+      ["mihomo", "Mihomo"], ["geoip", "geoip.dat"], ["geosite", "geosite.dat"],
+      ["extension", "Расширение"]
+    ];
+    const installed = {};
+    const knownErrors = [
+      ["release has no manifest.json", "В релизе нет manifest.json: релиз не содержит файлов для обновления"],
+      ["В релизе нет manifest.json", "В релизе нет manifest.json: релиз не содержит файлов для обновления"],
+      ["release has no checksums.txt", "В релизе нет checksums.txt: невозможно проверить SHA-256"],
+      ["В релизе нет checksums.txt", "В релизе нет checksums.txt: невозможно проверить SHA-256"],
+      ["SHA-256 mismatch", "Контрольная сумма SHA-256 не совпадает. Файл релиза повреждён или изменён."],
+      ["no SHA-256 checksum", "Для файла релиза отсутствует контрольная сумма SHA-256."],
+      ["invalid release URL", "Неверный URL источника релизов. Используйте HTTPS или HTTP на 127.0.0.1, localhost либо ::1."],
+      ["unsafe release redirect", "Источник перенаправляет на запрещённый HTTP-адрес. Используйте HTTPS или разрешённый loopback-адрес."],
+      ["refusing non-HTTPS URL", "Источник релиза должен использовать HTTPS или разрешённый адрес HTTP на localhost."],
+      ["fetch latest release:", "Не удалось получить сведения о последнем GitHub-релизе. Проверьте подключение к интернету."],
+      ["HTTP 404", "Файл релиза не найден. Проверьте состав тестового релиза и его каталог."],
+      ["download portable archive:", "Не удалось скачать portable-архив релиза."]
+    ];
+    let updateAvailable = false;
+    let operationRunning = false;
+    let eventController;
+    const $ = (id) => document.getElementById(id);
+    const api = async (path, method = "GET", data) => {
+      const headers = { "X-Updater-Token": token };
+      if (data !== undefined) headers["Content-Type"] = "application/json";
+      const response = await fetch(path, {
+        method, headers, body: data === undefined ? undefined : JSON.stringify(data)
+      });
+      const text = await response.text();
+      let value = {};
+      if (text) {
+        try { value = JSON.parse(text); }
+        catch { throw new Error(`Ответ сервера не является JSON (HTTP ${response.status})`); }
+      }
+      if (!response.ok) throw new Error(value.error || `Ошибка HTTP ${response.status}`);
+      return value;
+    };
+    const statusText = (status) => ({
+      up_to_date: "Актуально", update_available: "Доступно обновление",
+      updated: "Обновлено", permission_denied: "Нет прав на запись",
+      extension_dir_not_set: "Папка не задана", failed: "Ошибка", unknown: "Неизвестно"
+    }[status] || status || "Не проверено");
+    const setMessage = (text, isError = false) => {
+      $("message").textContent = text;
+      $("message").className = isError ? "error" : "muted";
+    };
+    const friendlyError = (text) => {
+      const match = knownErrors.find(([key]) => text.toLowerCase().includes(key.toLowerCase()));
+      return match ? match[1] : text;
+    };
+    const showReleaseSource = (source) => {
+      const banner = $("release-source");
+      banner.hidden = !source;
+      banner.textContent = source ? `Тестовый источник релизов: ${source}` : "";
+    };
+    const log = (text) => {
+      const line = `[${new Date().toLocaleTimeString()}] ${text}`;
+      $("log").textContent = ($("log").textContent + line + "\n").slice(-16000);
+      $("log").scrollTop = $("log").scrollHeight;
+    };
+    const versionMap = (versions = {}) => ({
+      helper: versions.helper || "",
+      xray: (versions.cores || {})["xray"] || "",
+      "sing-box": (versions.cores || {})["sing-box"] || "",
+      mihomo: (versions.cores || {}).mihomo || "",
+      geoip: (versions.geo || {}).geoip || "",
+      geosite: (versions.geo || {}).geosite || "",
+      extension: versions.extension || ""
+    });
+    const renderRows = (components = {}, latest = {}) => {
+      const latestVersions = versionMap(latest);
+      $("components").replaceChildren();
+      names.forEach(([key, label]) => {
+        const row = document.createElement("tr");
+        const state = components[key] || (key === "extension" && !$("extension-dir").value
+          ? { status: "extension_dir_not_set" } : {});
+        const coreGroup = components.cores || {};
+        const coreDetails = coreGroup.details || {};
+        const groupFailure = ["permission_denied", "failed", "updated"].includes(coreGroup.status);
+        const status = ["xray", "sing-box", "mihomo", "geoip", "geosite"].includes(key) && groupFailure
+          ? coreGroup.status : (coreDetails[key] || state.status);
+        const statusError = state.error || (["xray", "sing-box", "mihomo", "geoip", "geosite"].includes(key)
+          ? coreGroup.error : "");
+        const current = state.current || installed[key] || "";
+        const newest = state.latest || latestVersions[key] || "";
+        [label, current || "—", newest || "—", statusText(status)].forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          if (index === 1 || index === 2) cell.className = "version";
+          if (index === 3 && (status === "permission_denied" || statusError)) {
+            cell.className = "error";
+            if (statusError) cell.title = statusError;
+          }
+          row.append(cell);
+        });
+        $("components").append(row);
+      });
+    };
+    const showResult = (result) => {
+      Object.assign(installed, versionMap(result.current));
+      updateAvailable = Boolean(result.update_available);
+      $("apply").disabled = !updateAvailable || operationRunning;
+      showReleaseSource(result.release_source || "");
+      renderRows(result.components || {}, result.latest || {});
+      Object.entries(result.components || {}).forEach(([key, component]) => {
+        if (component.error) log(`${key}: ${component.error}`);
+      });
+      if (result.release_notes) {
+        $("notes").textContent = result.release_notes;
+        $("release-notes-panel").hidden = false;
+      }
+      if (result.error) {
+        log(result.error);
+        setMessage(friendlyError(result.error), true);
+      } else if (updateAvailable) {
+        setMessage("Доступны обновления.");
+      } else {
+        setMessage("Установленные компоненты актуальны.");
+      }
+    };
+    const loadStatus = async () => {
+      const [status, settings] = await Promise.all([api("/api/status"), api("/api/settings")]);
+      Object.assign(installed, status.installed || {});
+      $("extension-dir").value = settings.extension_dir || status.extension_dir || "";
+      showReleaseSource(status.release_source || "");
+      if (status.release_source) log(`release_source=${status.release_source}`);
+      const initialStatuses = {};
+      Object.entries(status.errors || {}).forEach(([key, error]) => {
+        initialStatuses[key] = { status: "failed", error };
+        log(`${key}: ${error}`);
+      });
+      renderRows(initialStatuses);
+      const appWritable = ["helper", "xray", "sing-box", "mihomo", "geoip", "geosite"]
+        .every((key) => status.writable && status.writable[key]);
+      $("install-path").textContent = `Папка установки: ${status.directory || "—"} · ${appWritable ? "запись доступна" : "нет прав на запись"}`;
+      $("install-permission-notice").hidden = appWritable;
+      const extensionWritable = status.writable && status.writable.extension;
+      $("extension-access").textContent = status.extension_dir_set
+        ? `Запись ${extensionWritable ? "доступна" : "недоступна"}`
+        : "Папка расширения не выбрана.";
+      const denied = Object.entries(status.writable || {}).filter(([, writable]) => !writable);
+      if (denied.length) log("Нет прав на запись: " + denied.map(([key]) => key).join(", "));
+      setMessage("Нажмите «Проверить», чтобы найти обновления.");
+    };
+    const checkUpdates = async () => {
+      if (operationRunning) return;
+      $("check").disabled = true;
+      setMessage("Проверяю доступные обновления…");
+      try {
+        const result = await api("/api/check", "POST", {});
+        showResult(result);
+        if (!result.error) log(updateAvailable ? "Проверка завершена: есть обновления." : "Проверка завершена: обновлений нет.");
+      } catch (error) {
+        setMessage(friendlyError(error.message), true);
+        log(error.message);
+      } finally {
+        $("check").disabled = operationRunning;
+      }
+    };
+    const updateProgress = (running) => {
+      operationRunning = running;
+      $("progress").classList.toggle("running", running);
+      $("apply").disabled = running || !updateAvailable;
+      $("check").disabled = running;
+      $("browse").disabled = running;
+      $("extension-dir").disabled = running;
+    };
+    const applyUpdates = async () => {
+      if (!updateAvailable || operationRunning) return;
+      updateProgress(true);
+      setMessage("Запускаю обновление…");
+      try {
+        await api("/api/apply", "POST", {});
+      } catch (error) {
+        updateProgress(false);
+        setMessage(friendlyError(error.message), true);
+        log(error.message);
+      }
+    };
+    const handleEvent = (name, data) => {
+      if (name === "progress") {
+        log(data.message || "Обновление…");
+        setMessage(data.message || "Обновление…");
+      } else if (name === "complete") {
+        updateProgress(false);
+        const result = data.result || {};
+        showResult(result);
+        if (result.extension_reload_required) $("reload").hidden = false;
+        const code = Number(data.exit_code || 0);
+        if (code === 5) {
+          const components = result.components || {};
+          const denied = [];
+          if (components.helper && components.helper.status === "permission_denied") denied.push("Worker");
+          if (components.cores && components.cores.status === "permission_denied") {
+            const labels = {
+              xray: "Xray", "sing-box": "sing-box", mihomo: "Mihomo",
+              geoip: "geoip.dat", geosite: "geosite.dat"
+            };
+            const affected = Object.entries(components.cores.details || {})
+              .filter(([, state]) => state === "update_available" || state === "unknown")
+              .map(([key]) => labels[key] || key);
+            denied.push(...(affected.length ? affected : ["ядра и geo-файлы"]));
+          }
+          if (components.extension && components.extension.status === "permission_denied") denied.push("расширение");
+          setMessage(denied.length
+            ? `Нет прав на запись для компонентов: ${denied.join(", ")}. Проверьте доступ к соответствующей папке.`
+            : "Нет прав на запись в папку установки. Другие доступные компоненты обработаны отдельно.", true);
+        } else if (code !== 0 && code !== 1) {
+          setMessage(friendlyError(result.error || `Обновление завершилось с кодом ${code}.`), true);
+        } else if (result.extension_reload_required) {
+          setMessage("Обновление завершено. Перезагрузите расширение в chrome://extensions.");
+        }
+        log(code === 0 || code === 1 ? "Обновление завершено." : `Обновление завершилось с кодом ${code}.`);
+      } else if (name === "log_error") {
+        log("Не удалось записать журнал: " + data.error);
+      } else if (name === "log") {
+        log(data.message || "");
+      } else if (name === "error") {
+        const message = data.error || "Ошибка сервера.";
+        log(message);
+        setMessage(friendlyError(message), true);
+      }
+    };
+    const readEvents = async () => {
+      eventController = new AbortController();
+      try {
+        const response = await fetch("/api/events", {
+          headers: { "X-Updater-Token": token }, signal: eventController.signal
+        });
+        if (!response.ok || !response.body) throw new Error(`Поток событий недоступен: HTTP ${response.status}`);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let split;
+          while ((split = buffer.indexOf("\n\n")) >= 0) {
+            const block = buffer.slice(0, split);
+            buffer = buffer.slice(split + 2);
+            let name = "message", data = "";
+            block.split("\n").forEach((line) => {
+              if (line.startsWith("event:")) name = line.slice(6).trim();
+              if (line.startsWith("data:")) data += line.slice(5).trim();
+            });
+            if (data) {
+              try { handleEvent(name, JSON.parse(data)); }
+              catch (error) { log(`Некорректное событие: ${error.message}`); }
+            }
+          }
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") log(error.message);
+      }
+    };
+    $("check").addEventListener("click", checkUpdates);
+    $("apply").addEventListener("click", applyUpdates);
+    $("browse").addEventListener("click", async () => {
+      try {
+        const selected = await api("/api/pick-folder", "POST", {});
+        if (selected.extension_dir) {
+          $("extension-dir").value = selected.extension_dir;
+          const saved = await api("/api/settings", "POST", selected);
+          $("extension-dir").value = saved.extension_dir || "";
+          await loadStatus();
+          await checkUpdates();
+          log("Папка расширения сохранена.");
+        }
+      } catch (error) {
+        setMessage(friendlyError(error.message), true);
+        log(error.message);
+      }
+    });
+    $("extension-dir").addEventListener("change", async () => {
+      try {
+        const settings = await api("/api/settings", "POST", { extension_dir: $("extension-dir").value });
+        $("extension-dir").value = settings.extension_dir || "";
+        await loadStatus();
+        await checkUpdates();
+        log("Папка расширения сохранена.");
+      } catch (error) {
+        setMessage(friendlyError(error.message), true);
+        log(error.message);
+      }
+    });
+    readEvents();
+    loadStatus().catch((error) => {
+      setMessage(friendlyError(error.message), true);
+      log(error.message);
+    });
+    const heartbeat = setInterval(() => {
+      api("/api/heartbeat", "POST", {}).catch(() => {});
+    }, 15000);
+    window.addEventListener("beforeunload", () => {
+      clearInterval(heartbeat);
+      if (eventController) eventController.abort();
+    });
+  </script>
+</body>
+</html>
