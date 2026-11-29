@@ -1,0 +1,68 @@
+:root[data-theme="anime"],
+[data-theme="anime"] {
+  color-scheme: light;
+  --bg: #fff7fb;
+  --bg-hero: #f6f2ff;
+  --panel: rgba(255, 255, 255, 0.92);
+  --panel-2: #f1eafd;
+  --text: #38263f;
+  --muted: #695876;
+  --accent: #a82068;
+  --accent-dim: #852052;
+  --accent-soft: rgba(232, 123, 177, 0.2);
+  --accent-text: #ffffff;
+  --accent-foreground: #a82068;
+  --accent-hover: #8e1858;
+  --danger: #a91e37;
+  --danger-soft: rgba(169, 30, 55, 0.1);
+  --warn: #805300;
+  --status-success: #246c45;
+  --status-error: #a91e37;
+  --status-warning: #805300;
+  --border: #ead9ea;
+  --border-strong: #d09dc0;
+  --hover: rgba(188, 145, 210, 0.1);
+  --focus: #7844a0;
+  --hero-background: linear-gradient(145deg, rgba(255, 214, 233, 0.8), rgba(207, 229, 255, 0.8) 55%, rgba(235, 220, 255, 0.8));
+  --power-shadow: 0 0 0 10px rgba(232, 123, 177, 0.13), 0 14px 38px rgba(118, 79, 133, 0.16);
+  --power-active: linear-gradient(145deg, #c54a8b, #a82068);
+  --power-glow: 0 0 0 10px var(--accent-soft), 0 0 32px rgba(232, 123, 177, 0.24);
+  --power-glow-strong: 0 0 0 14px var(--accent-soft), 0 0 42px rgba(232, 123, 177, 0.32);
+  --toast-shadow: 0 10px 30px rgba(118, 79, 133, 0.18);
+  --surface-shadow: 0 8px 24px rgba(118, 79, 133, 0.09);
+  --radius: 18px;
+  --radius-sm: 13px;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-sans: -apple-system, "Segoe UI", system-ui, sans-serif;
+  --motion-fast: 220ms;
+  --motion-pulse: 2.6s;
+  --motion-spin: 900ms;
+  --motion-expand: 220ms;
+}
+
+:root[data-theme="anime"] .top,
+[data-theme="anime"] .top {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 82% 25%, rgba(255, 255, 255, 0.86) 0 2px, transparent 3px),
+    radial-gradient(circle at 91% 70%, rgba(255, 255, 255, 0.8) 0 2px, transparent 3px),
+    linear-gradient(100deg, #ffe2ef, #e6eaff 65%, #f5e5ff);
+}
+
+:root[data-theme="anime"] .top::after,
+[data-theme="anime"] .top::after {
+  content: "✦";
+  position: absolute;
+  right: 68px;
+  top: 8px;
+  color: #a82068;
+  font-size: 15px;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+:root[data-theme="anime"] .set-card,
+[data-theme="anime"] .set-card {
+  box-shadow: var(--surface-shadow);
+}

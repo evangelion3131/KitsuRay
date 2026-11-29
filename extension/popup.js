@@ -4,6 +4,9 @@ import {
   DEFAULT_SETTINGS, loadAll, mutate, migrate, sanitizeSettings,
   serverKey, metaKey, pingId, findServer, subName, serverMetadata, normalizeBypassHost
 } from "./store.js";
+import {
+  DEFAULT_THEME, THEMES, applyTheme, normalizeTheme, saveTheme
+} from "./themes/registry.js";
 
 const $ = (id) => document.getElementById(id);
 const statusDot = $("statusDot");
@@ -57,6 +60,11 @@ const resetBtn = $("resetBtn");
 const helperVersionValue = $("helperVersionValue");
 const extensionVersionValue = $("extensionVersionValue");
 const versionWarning = $("versionWarning");
+const themeModeOptions = [...document.querySelectorAll('input[name="themeMode"]')];
+const themeSaveBtn = $("themeSaveBtn");
+const themeCancelBtn = $("themeCancelBtn");
+const themeGrid = $("themeGrid");
+let themeChoices = [];
 
 // ---------- состояние ----------
 
@@ -77,6 +85,8 @@ let renamingId = null;
 let favSet = new Set();
 let versionCheckId = 0;
 let storageSyncId = 0;
+let selectedTheme = DEFAULT_THEME;
+let savedTheme = DEFAULT_THEME;
 
 // ---------- иконки ----------
 
@@ -240,6 +250,14 @@ function ensureSelection() {
 init();
 
 async function init() {
+  await window.vlessThemeReady;
+  selectedTheme = normalizeTheme(window.vlessTheme);
+  savedTheme = selectedTheme;
+  renderThemeChoices();
+  updateThemeControls();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+    document.documentElement.dataset.themeSystem = event.matches ? "dark" : "light";
+  });
   document.querySelectorAll("[data-icon]").forEach((n) => { n.innerHTML = icon(n.dataset.icon); });
   $("aboutVersion").textContent = "v" + chrome.runtime.getManifest().version;
   setupOnboarding();
@@ -250,8 +268,13 @@ async function init() {
 // Определяем, установлен ли helper: "status" отвечает — значит есть.
 async function checkHelperAndRoute() {
   const status = await send({ cmd: "helperStatus" });
-  if (status.ok) await enterApp();
-  else enterOnboarding();
+  if (!status.ok) {
+    enterOnboarding();
+    return;
+  }
+  const themeResult = await send({ cmd: "saveTheme", theme: selectedTheme });
+  if (!themeResult.ok) console.warn("Не удалось синхронизировать тему с helper:", themeResult.error);
+  await enterApp();
 }
 
 async function enterApp() {
@@ -301,8 +324,81 @@ function setView(name) {
   settingsBtn.setAttribute("aria-pressed", String(inSettings));
   settingsBtn.title = inSettings ? "Закрыть настройки" : "Настройки";
   if (inSettings) {
+    updateThemeControls();
     syncSettingsUI();
     refreshComponentVersions();
+  }
+}
+
+function renderThemeChoices() {
+  themeChoices = Object.entries(THEMES).map(([name, definition]) => {
+    const choice = h("button", "theme-choice");
+    choice.type = "button";
+    choice.dataset.themeChoice = name;
+    choice.setAttribute("aria-pressed", "false");
+
+    const preview = h("span", "theme-preview");
+    preview.dataset.theme = name;
+    preview.dataset.themeMode = definition.mode;
+    preview.setAttribute("aria-hidden", "true");
+    const miniTop = h("span", "mini-top");
+    const miniBody = h("span", "mini-body");
+    miniBody.append(h("i"), h("b"), h("small"));
+    preview.append(miniTop, miniBody);
+
+    choice.append(
+      preview,
+      h("span", "theme-choice-title", definition.label),
+      h("span", "theme-choice-copy", definition.description)
+    );
+    choice.addEventListener("click", () => {
+      selectedTheme = normalizeTheme({ name, mode: definition.mode });
+      updateThemeControls();
+    });
+    return choice;
+  });
+  themeGrid.replaceChildren(...themeChoices);
+}
+
+function updateThemeControls() {
+  selectedTheme = applyTheme(selectedTheme);
+  for (const choice of themeChoices) {
+    const themeName = choice.dataset.themeChoice;
+    const theme = themeName === selectedTheme.name ? selectedTheme : normalizeTheme({ name: themeName });
+    choice.setAttribute("aria-pressed", String(themeName === selectedTheme.name));
+    const preview = choice.querySelector(".theme-preview");
+    preview.dataset.themeMode = theme.mode;
+  }
+  const supportsMode = THEMES[selectedTheme.name].mode === "system";
+  for (const option of themeModeOptions) {
+    option.disabled = !supportsMode;
+    option.checked = option.value === (supportsMode ? selectedTheme.mode : THEMES[selectedTheme.name].mode);
+  }
+  themeSaveBtn.disabled = selectedTheme.name === savedTheme.name && selectedTheme.mode === savedTheme.mode;
+}
+
+async function commitTheme() {
+  themeSaveBtn.disabled = true;
+  try {
+    let result = await send({ cmd: "persistTheme", theme: selectedTheme });
+    if (!result.ok && result.error === "unknown cmd") {
+      console.warn("Фоновый обработчик темы устарел; сохраняю напрямую из popup.");
+      result = { ok: true, theme: await saveTheme(selectedTheme) };
+    }
+    if (!result.ok) throw new Error(result.error || "storage unavailable");
+    savedTheme = normalizeTheme(result.theme);
+    selectedTheme = applyTheme(savedTheme);
+    updateThemeControls();
+    const helperResult = await send({ cmd: "saveTheme", theme: savedTheme });
+    if (helperResult.ok) {
+      toast("Оформление сохранено", { kind: "success" });
+    } else {
+      toast(`Оформление сохранено, но не передано helper'у: ${helperResult.error || "нет ответа"}`, { kind: "error" });
+    }
+  } catch (error) {
+    selectedTheme = savedTheme;
+    updateThemeControls();
+    toast(`Не удалось сохранить оформление: ${error?.message || String(error)}`, { kind: "error" });
   }
 }
 
@@ -636,19 +732,29 @@ function buildRow(g, s) {
   const isFav = favSet.has(key);
   row.append(iconBtn("star", isFav ? "Убрать из избранного" : "В избранное",
     "fav-btn" + (isFav ? " on" : ""), () => toggleFavorite(key)));
+  if (g.id === "manual") {
+    row.append(iconBtn("close", "Удалить сервер", "danger", () => removeManual(s)));
+  }
 
-  // плашка пинга показывается только при реальном результате (или пока идёт замер)
+  const metrics = h("div", "metrics");
+  const metricActions = h("div", "metric-actions");
   const ping = h("button", "ping");
   const r = pings.results[pingId(ref)];
+  const hasPingMetric = ["done", "measuring", "error"].includes(r?.state);
   if (r?.state === "done") {
-    ping.textContent = String(r.ms);
+    ping.textContent = `${r.ms} мс`;
     ping.classList.add(r.ms < 300 ? "good" : r.ms < 1000 ? "slow" : "bad");
     ping.title = `${r.ms} мс через туннель. Нажмите, чтобы измерить снова`;
-  } else if (r?.state === "measuring" || r?.state === "queued") {
+  } else if (r?.state === "measuring") {
     ping.textContent = "…";
     ping.classList.add("wait");
     ping.disabled = true;
-    ping.title = r.state === "queued" ? "В очереди на замер" : "Измеряю…";
+    ping.title = "Измеряю…";
+  } else if (r?.state === "queued") {
+    ping.classList.add("idle");
+    ping.innerHTML = icon("bolt");
+    ping.disabled = true;
+    ping.title = "В очереди на замер";
   } else if (r?.state === "error") {
     ping.textContent = "×";
     ping.classList.add("bad");
@@ -662,19 +768,24 @@ function buildRow(g, s) {
     e.stopPropagation();
     pingRefs([ref]);
   });
-  row.append(ping);
 
   const speed = h("button", "speed");
   const speedResult = speeds.results[pingId(ref)];
+  const hasSpeedMetric = ["done", "measuring", "error"].includes(speedResult?.state);
   if (speedResult?.state === "done") {
     speed.textContent = `${Number(speedResult.mbps).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} Мбит`;
     speed.classList.add("good");
     speed.title = "Скорость скачивания через туннель. Нажмите, чтобы измерить снова";
-  } else if (speedResult?.state === "measuring" || speedResult?.state === "queued") {
+  } else if (speedResult?.state === "measuring") {
     speed.textContent = "…";
     speed.classList.add("wait");
     speed.disabled = true;
-    speed.title = speedResult.state === "queued" ? "В очереди на тест скорости" : "Измеряю скорость…";
+    speed.title = "Измеряю скорость…";
+  } else if (speedResult?.state === "queued") {
+    speed.classList.add("idle");
+    speed.innerHTML = icon("speed");
+    speed.disabled = true;
+    speed.title = "В очереди на тест скорости";
   } else if (speedResult?.state === "error") {
     speed.textContent = "×";
     speed.classList.add("bad");
@@ -699,10 +810,17 @@ function buildRow(g, s) {
     }
     speedRefs([ref]);
   });
-  row.append(speed);
 
-  if (g.id === "manual") {
-    row.append(iconBtn("close", "Удалить сервер", "danger", () => removeManual(s)));
+  const separator = h("span", "metric-separator", "·");
+  if (hasSpeedMetric) metrics.append(speed);
+  else if (!speedResult) metricActions.append(speed);
+  if (hasSpeedMetric && hasPingMetric) metrics.append(separator);
+  if (hasPingMetric) metrics.append(ping);
+  else if (!r) metricActions.append(ping);
+  if (metricActions.childElementCount) row.append(metricActions);
+  if (metrics.childElementCount) {
+    metrics.classList.add("has-value");
+    row.append(metrics);
   }
 
   row.addEventListener("click", () => selectServer(ref, s));
@@ -1327,6 +1445,18 @@ function bindEvents() {
 
   settingsBtn.addEventListener("click", () => setView(inSettings ? "main" : "settings"));
   $("settingsBack").addEventListener("click", () => setView("main"));
+  for (const option of themeModeOptions) {
+    option.addEventListener("change", () => {
+      if (!option.checked) return;
+      selectedTheme = normalizeTheme({ ...selectedTheme, mode: option.value });
+      updateThemeControls();
+    });
+  }
+  themeSaveBtn.addEventListener("click", commitTheme);
+  themeCancelBtn.addEventListener("click", () => {
+    selectedTheme = savedTheme;
+    updateThemeControls();
+  });
   optAutoUpdate.addEventListener("change", () => saveSetting({ autoUpdate: optAutoUpdate.checked }));
   optInterval.addEventListener("change", () => saveSetting({ intervalHours: Number(optInterval.value) }));
   optUpdateOnStart.addEventListener("change", () => saveSetting({ updateOnStart: optUpdateOnStart.checked }));

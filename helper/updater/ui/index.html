@@ -7,34 +7,100 @@
   <title>Менеджер обновлений — vless-eevee</title>
   <style>
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
       --bg: #f5f6fa; --panel: #fff; --text: #20232b; --muted: #656b78;
-      --line: #dfe2e9; --accent: #6d42c7; --accent-text: #fff;
+      --line: rgba(0,0,0,.1); --accent: #0a84ff; --accent-text: #06192d; --accent-foreground: #0058b8;
       --notice: #fff5d8; --notice-text: #694d00; --error: #a32626;
       --log: #171923; --log-text: #e8eaf2;
+      --radius: 14px; --shadow: 0 2px 12px rgba(20, 20, 40, .06);
+    }
+    :root[data-theme="classic"] {
+      color-scheme: dark; --bg: #0c0e12; --panel: #151922; --text: #eef0f4; --muted: #7d8594;
+      --line: #252b37; --accent: #2ecc8f; --accent-text: #06281b; --accent-foreground: #2ecc8f;
+      --notice: #1c212c; --notice-text: #eef0f4; --error: #e5646a; --log: #090b0f; --log-text: #eef0f4;
+      --shadow: 0 2px 12px rgba(0,0,0,.35);
+    }
+    :root[data-theme="gamer-neon"] {
+      color-scheme: dark; --bg: #0b0614; --panel: #160d27; --text: #f7f0ff; --muted: #c1afd6;
+      --line: #38244f; --accent: #7c3aed; --accent-text: #fff; --accent-foreground: #d49aff; --notice: #211237;
+      --notice-text: #f0abfc; --error: #ff8ad8; --log: #090510; --log-text: #f7f0ff; --shadow: 0 0 18px rgba(168,85,247,.13);
+    }
+    :root[data-theme="anime"] {
+      color-scheme: light; --bg: #fff7fb; --panel: #fff; --text: #38263f; --muted: #695876;
+      --line: #ead9ea; --accent: #a82068; --accent-text: #fff; --accent-foreground: #a82068; --notice: #fff0d6;
+      --notice-text: #694600; --error: #a91e37; --log: #38263f; --log-text: #fff7fb; --shadow: 0 2px 14px rgba(118,79,133,.1);
+    }
+    :root[data-theme="macos"] {
+      color-scheme: light; --bg: #f5f5f7; --panel: #fff; --text: #1d1d1f; --muted: #636366;
+      --line: rgba(0,0,0,.1); --accent: #2ecc8f; --accent-dim: #1f6b4d; --accent-soft: rgba(10,132,255,.12);
+      --accent-text: #06192d; --accent-foreground: #2ecc8f; --accent-hover: #4ee0a6;
+      --border-strong: rgba(0,0,0,.18); --hover: rgba(60,60,67,.06); --focus: #2ecc8f;
+      --status-success: #1d7f37; --status-error: #b4232d; --status-warning: #855800;
+      --notice: #fff5d8; --notice-text: #694d00; --error: #b4232d; --warn: #855800;
+      --log: #171923; --log-text: #e8eaf2; --power-active: linear-gradient(160deg,#3fe0a2,#1f9a6a);
+      --shadow: 0 2px 12px rgba(20,20,40,.06); --radius: 12px; --radius-sm: 10px;
+    }
+    :root[data-theme="mono"] {
+      color-scheme: light; --bg: #fff; --panel: #fff; --text: #111; --muted: #555;
+      --line: #bdbdbd; --accent: #111; --accent-text: #fff; --accent-foreground: #111; --notice: #eee;
+      --notice-text: #111; --error: #111; --log: #111; --log-text: #fff; --shadow: none; --radius: 0;
+    }
+    :root[data-theme="mono"][data-theme-mode="dark"] {
+      color-scheme: dark; --bg: #111; --panel: #171717; --text: #f5f5f5; --muted: #c0c0c0;
+      --line: #555; --accent: #f5f5f5; --accent-text: #111; --accent-foreground: #f5f5f5; --notice: #292929;
+      --notice-text: #f5f5f5; --error: #f5f5f5; --log: #050505; --log-text: #f5f5f5;
+    }
+    :root[data-theme="macos"][data-theme-mode="dark"] {
+      color-scheme: dark; --bg: #1e1e1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #aeaeb2;
+      --line: rgba(255,255,255,.12); --accent: #2ecc8f; --accent-dim: #1f6b4d; --accent-soft: rgba(10,132,255,.18);
+      --accent-text: #06192d; --accent-foreground: #2ecc8f; --accent-hover: #4ee0a6;
+      --border-strong: rgba(255,255,255,.22); --hover: rgba(255,255,255,.07); --focus: #2ecc8f;
+      --status-success: #30d158; --status-error: #ff6961; --status-warning: #ffd60a;
+      --notice: #392f16; --notice-text: #ffe8a3; --error: #ff6961; --warn: #ffd60a;
+      --log: #101116; --log-text: #f5f5f7; --power-active: linear-gradient(160deg,#3fe0a2,#1f9a6a);
+      --shadow: 0 2px 12px rgba(0,0,0,.2); --radius: 12px; --radius-sm: 10px;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #14151a; --panel: #1e2028; --text: #f2f3f7; --muted: #a4a8b4;
-        --line: #363945; --accent: #a78bfa; --accent-text: #181225;
-        --notice: #392f16; --notice-text: #ffe8a3; --error: #ff9a9a;
-        --log: #101116; --log-text: #e8eaf2;
+      :root[data-theme="macos"][data-theme-mode="system"] {
+        color-scheme: dark; --bg: #1e1e1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #aeaeb2;
+        --line: rgba(255,255,255,.12); --accent: #0a84ff; --accent-dim: #409cff; --accent-soft: rgba(10,132,255,.18);
+        --accent-text: #06192d; --accent-foreground: #69b4ff; --accent-hover: #2997ff;
+        --border-strong: rgba(255,255,255,.22); --hover: rgba(255,255,255,.07); --focus: #409cff;
+        --status-success: #30d158; --status-error: #ff6961; --status-warning: #ffd60a;
+        --notice: #392f16; --notice-text: #ffe8a3; --error: #ff6961; --warn: #ffd60a;
+        --log: #101116; --log-text: #f5f5f7; --power-active: linear-gradient(180deg,#168cff,#0673e8);
+        --shadow: 0 2px 12px rgba(0,0,0,.2); --radius: 12px; --radius-sm: 10px;
+      }
+      :root[data-theme="mono"][data-theme-mode="system"] {
+        color-scheme: dark; --bg: #111; --panel: #171717; --text: #f5f5f5; --muted: #c0c0c0;
+        --line: #555; --accent: #f5f5f5; --accent-text: #111; --accent-foreground: #f5f5f5; --notice: #292929;
+        --notice-text: #f5f5f5; --error: #f5f5f5; --log: #050505; --log-text: #f5f5f5;
       }
     }
+    :root[data-theme="macos"][data-theme-mode="light"],
+    :root[data-theme="mono"][data-theme-mode="light"] { color-scheme: light; }
     * { box-sizing: border-box; }
+    html:not([data-ui-theme-ready]) body { visibility: hidden; }
+    :root[data-theme="macos"] { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif; font-size: 13px; font-feature-settings: "kern" 1, "liga" 1; font-variant-numeric: tabular-nums; }
+    :root[data-theme="macos"] h1, :root[data-theme="macos"] h2 { font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
     body { margin: 0; background: var(--bg); color: var(--text); }
     main { width: min(940px, 100%); margin: 0 auto; padding: 28px 20px 48px; }
     header { display: flex; justify-content: space-between; align-items: start; gap: 20px; }
     h1 { margin: 0; font-size: clamp(24px, 4vw, 32px); line-height: 1.2; }
     h2 { margin: 28px 0 12px; font-size: 18px; }
     p { margin: 7px 0; color: var(--muted); }
-    .panel { margin-top: 20px; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+    .panel { margin-top: 20px; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    :root[data-theme="gamer-neon"] .panel { border-color: #7c3aed; }
+    :root[data-theme="anime"] body { background: linear-gradient(145deg, #fff7fb, #eff6ff 55%, #f6f0ff); }
+    :root[data-theme="mono"] .panel, :root[data-theme="mono"] button,
+    :root[data-theme="mono"] input, :root[data-theme="mono"] .notice { box-shadow: none; }
     .panel > h2 { margin-top: 0; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 10px; }
-    button { border: 0; border-radius: 9px; padding: 10px 16px; background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 650; cursor: pointer; }
+    button { border: 0; border-radius: var(--radius); padding: 10px 16px; background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 650; cursor: pointer; }
     button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
     button:disabled { opacity: .48; cursor: not-allowed; }
+    :focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 3px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; min-width: 560px; }
     th, td { padding: 10px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -48,6 +114,7 @@
     .notice[hidden] { display: none; }
     .error { color: var(--error); }
     .muted { color: var(--muted); }
+    header p { color: var(--accent-foreground); }
     #progress { height: 7px; overflow: hidden; border-radius: 9px; background: var(--line); margin: 15px 0 8px; }
     #progress span { display: block; width: 0; height: 100%; background: var(--accent); transition: width .25s ease; }
     #progress.running span { width: 38%; animation: slide 1.25s ease-in-out infinite alternate; }
@@ -59,6 +126,10 @@
       .panel { padding: 14px 12px; }
       .path-row { flex-direction: column; }
       .path-row button { align-self: flex-start; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+      #progress.running span { animation: none; width: 100%; }
     }
   </style>
 </head>
@@ -114,6 +185,16 @@
   </main>
   <script>
     "use strict";
+    const uiThemeNames = ["classic", "macos", "gamer-neon", "anime", "mono"];
+    const uiThemeModes = ["system", "light", "dark"];
+    const themeQuery = new URLSearchParams(location.search);
+    const uiTheme = uiThemeNames.includes(themeQuery.get("theme")) ? themeQuery.get("theme") : "classic";
+    const uiMode = uiThemeModes.includes(themeQuery.get("mode")) ? themeQuery.get("mode") :
+      (uiTheme === "classic" || uiTheme === "gamer-neon" ? "dark" : uiTheme === "anime" ? "light" : "system");
+    document.documentElement.dataset.theme = uiTheme;
+    document.documentElement.dataset.themeMode = uiTheme === "classic" || uiTheme === "gamer-neon" ? "dark" :
+      uiTheme === "anime" ? "light" : uiMode;
+    document.documentElement.dataset.uiThemeReady = "true";
     const token = new URLSearchParams(location.search).get("t") || "";
     const names = [
       ["helper", "Worker"], ["xray", "Xray"], ["sing-box", "sing-box"],

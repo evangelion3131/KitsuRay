@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -116,6 +117,12 @@ func TestHandleVersion(t *testing.T) {
 func TestVersionDoesNotUseRunningDaemon(t *testing.T) {
 	if _, ok := callDaemon(context.Background(), request{Cmd: "version"}); ok {
 		t.Fatal("version request was delegated to the daemon")
+	}
+}
+
+func TestUIThemePreferenceDoesNotUseSystemDaemon(t *testing.T) {
+	if _, ok := callDaemon(context.Background(), request{Cmd: "uiTheme", ThemeName: "anime", ThemeMode: "light"}); ok {
+		t.Fatal("UI theme preference was delegated to the system daemon")
 	}
 }
 
@@ -354,5 +361,87 @@ func TestConnectionKeyNormalizesRawConfigJSON(t *testing.T) {
 	second := request{Core: "xray", Config: json.RawMessage(`{ "outbounds" : [ { "protocol" : "vless" } ] }`)}
 	if connectionKey(first) != connectionKey(second) {
 		t.Fatal("equivalent raw configs have different connection keys")
+	}
+}
+
+func TestWriteUIThemePreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui-theme.json")
+	if err := writeUIThemePreference(path, uiThemePreference{Name: "classic", Mode: "dark"}); err != nil {
+		t.Fatalf("Classic preference rejected: %v", err)
+	}
+	want := uiThemePreference{Name: "mono", Mode: "dark"}
+	if err := writeUIThemePreference(path, want); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got uiThemePreference
+	if err := json.Unmarshal(contents, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("theme preference = %+v, want %+v", got, want)
+	}
+	if err := writeUIThemePreference(path, uiThemePreference{Name: "anime", Mode: "dark"}); err == nil {
+		t.Fatal("invalid fixed theme mode was accepted")
+	}
+}
+
+func TestUIThemeConfigDirectoryFallsBackToCurrentUsersHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", "")
+	currentUser, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := uiThemeConfigDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(currentUser.HomeDir, ".config")
+	if runtime.GOOS == "darwin" {
+		want = filepath.Join(currentUser.HomeDir, "Library", "Application Support")
+	} else if runtime.GOOS == "windows" {
+		want = filepath.Join(currentUser.HomeDir, "AppData", "Roaming")
+	}
+	if got != want {
+		t.Fatalf("theme config directory = %q, want %q", got, want)
+	}
+}
+
+func TestHandleUIThemePersistsWithoutProtocolVersionChange(t *testing.T) {
+	configDir := t.TempDir()
+	configEnv := "XDG_CONFIG_HOME"
+	wantConfigDir := configDir
+	if runtime.GOOS == "windows" {
+		configEnv = "APPDATA"
+	} else if runtime.GOOS == "darwin" {
+		configEnv = "HOME"
+		configDir = filepath.Join(configDir, "home")
+		if err := os.MkdirAll(configDir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		wantConfigDir = filepath.Join(configDir, "Library", "Application Support")
+	}
+	t.Setenv(configEnv, configDir)
+
+	got := handle(request{ID: 8, Cmd: "uiTheme", ThemeName: "anime", ThemeMode: "light"})
+	if !got.OK || got.ID != 8 || got.ProtocolVersion != 1 {
+		t.Fatalf("handle(uiTheme) = %+v", got)
+	}
+	contents, err := os.ReadFile(filepath.Join(wantConfigDir, "vless-eevee", "ui-theme.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preference uiThemePreference
+	if err := json.Unmarshal(contents, &preference); err != nil {
+		t.Fatal(err)
+	}
+	if preference != (uiThemePreference{Name: "anime", Mode: "light"}) {
+		t.Fatalf("persisted theme = %+v", preference)
 	}
 }

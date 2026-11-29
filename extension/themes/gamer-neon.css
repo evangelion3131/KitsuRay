@@ -1,0 +1,63 @@
+:root[data-theme="gamer-neon"],
+[data-theme="gamer-neon"] {
+  color-scheme: dark;
+  --bg: #0b0614;
+  --bg-hero: #140a24;
+  --panel: #160d27;
+  --panel-2: #211237;
+  --text: #f7f0ff;
+  --muted: #c1afd6;
+  --accent: #7c3aed;
+  --accent-dim: #a855f7;
+  --accent-soft: rgba(168, 85, 247, 0.18);
+  --accent-text: #ffffff;
+  --accent-foreground: #d49aff;
+  --accent-hover: #9333ea;
+  --danger: #ff8ad8;
+  --danger-soft: rgba(255, 43, 214, 0.14);
+  --warn: #ffd166;
+  --status-success: #a7f3d0;
+  --status-error: #ff8ad8;
+  --status-warning: #ffd166;
+  --border: #38244f;
+  --border-strong: #7c3aed;
+  --hover: rgba(168, 85, 247, 0.1);
+  --focus: #f0abfc;
+  --hero-background: radial-gradient(circle at 50% 36%, rgba(168, 85, 247, 0.19), transparent 62%), var(--bg-hero);
+  --power-shadow: 0 0 0 10px rgba(168, 85, 247, 0.08), 0 14px 36px rgba(0, 0, 0, 0.5);
+  --power-active: linear-gradient(135deg, #7c3aed, #5b21b6);
+  --power-glow: 0 0 0 10px rgba(168, 85, 247, 0.15), 0 0 35px rgba(168, 85, 247, 0.5);
+  --power-glow-strong: 0 0 0 14px rgba(168, 85, 247, 0.2), 0 0 55px rgba(255, 43, 214, 0.6);
+  --toast-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  --surface-shadow: 0 0 18px rgba(168, 85, 247, 0.11);
+  --radius: 8px;
+  --radius-sm: 5px;
+  --mono: "SFMono-Regular", Consolas, ui-monospace, monospace;
+  --font-sans: "Arial", system-ui, sans-serif;
+  --motion-fast: 150ms;
+  --motion-pulse: 2.2s;
+  --motion-spin: 900ms;
+  --motion-expand: 220ms;
+}
+
+[data-theme="gamer-neon"] .power,
+[data-theme="gamer-neon"] .toggle,
+[data-theme="gamer-neon"] #addBtn,
+[data-theme="gamer-neon"] .ob-download {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+[data-theme="gamer-neon"] .power.on {
+  text-shadow: 0 0 12px #fff, 0 0 24px #f0abfc;
+}
+
+[data-theme="gamer-neon"] .server .ping.good,
+[data-theme="gamer-neon"] .server .speed.good {
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.36);
+  text-shadow: 0 0 10px rgba(240, 171, 252, 0.55);
+}
+
+[data-theme="gamer-neon"] .icon-btn[aria-pressed="true"],
+[data-theme="gamer-neon"] .ghost.active {
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.24);
+}

@@ -43,6 +43,8 @@ type request struct {
 	SpeedTestMB         int             `json:"speedTestMB,omitempty"`
 	SpeedTimeoutSeconds int             `json:"speedTimeoutSeconds,omitempty"`
 	SpeedTestWorkers    int             `json:"speedTestWorkers,omitempty"`
+	ThemeName           string          `json:"themeName,omitempty"`
+	ThemeMode           string          `json:"themeMode,omitempty"`
 }
 
 type serverMetadata struct {
@@ -206,7 +208,8 @@ func newClientID() (string, error) {
 }
 
 func callDaemon(ctx context.Context, req request) (response, bool) {
-	if req.Cmd == "version" {
+	// Theme preferences belong to the desktop user, not the system worker daemon.
+	if req.Cmd == "version" || req.Cmd == "uiTheme" {
 		return response{}, false
 	}
 	data, err := json.Marshal(req)
@@ -320,6 +323,11 @@ func handleContext(ctx context.Context, req request) (result response) {
 		return response{ID: req.ID, OK: true}
 	case "extensionVersion":
 		if err := recordExtensionVersion(req.Version); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error()}
+		}
+		return response{ID: req.ID, OK: true}
+	case "uiTheme":
+		if err := saveUIThemePreference(req.ThemeName, req.ThemeMode); err != nil {
 			return response{ID: req.ID, OK: false, Error: err.Error()}
 		}
 		return response{ID: req.ID, OK: true}

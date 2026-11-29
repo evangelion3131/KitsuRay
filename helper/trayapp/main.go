@@ -39,27 +39,42 @@ const managerWindowSize = "980,760"
 var trayMenuLabels = [...]string{"Менеджер обновлений", "О программе", "Выход"}
 
 var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="{{.Theme.Name}}" data-theme-mode="{{.Theme.Mode}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>О программе — vless-eevee</title>
   <style>
-    :root { color-scheme: dark; font-family: Inter, "Segoe UI", sans-serif; color: #f4f0ff; background: #100b1b; }
+    :root { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif; font-size: 13px; font-feature-settings: "kern" 1, "liga" 1; font-variant-numeric: tabular-nums; color: var(--text); background: var(--bg); --bg: #f5f5f7; --panel: #fff; --text: #1d1d1f; --muted: #636366; --line: rgba(0,0,0,.1); --accent: #2ecc8f; --accent-text: #06192d; --accent-foreground: #2ecc8f; --soft: rgba(10,132,255,.12); --logo-shadow: 0 12px 30px rgba(28,35,50,.12); }
+    :root[data-theme="classic"] { color-scheme: dark; --bg: #0c0e12; --panel: #151922; --text: #eef0f4; --muted: #7d8594; --line: #252b37; --accent: #2ecc8f; --accent-text: #06281b; --accent-foreground: #2ecc8f; --soft: rgba(46,204,143,.12); --logo-shadow: 0 12px 30px rgba(0,0,0,.4); }
+    :root[data-theme="gamer-neon"] { color-scheme: dark; --bg: #0b0614; --panel: #160d27; --text: #f7f0ff; --muted: #c1afd6; --line: #38244f; --accent: #7c3aed; --accent-text: #fff; --accent-foreground: #d49aff; --soft: rgba(168,85,247,.18); --logo-shadow: 0 12px 30px rgba(168,85,247,.4); }
+    :root[data-theme="anime"] { --bg: #fff7fb; --panel: #fff; --text: #38263f; --muted: #695876; --line: #ead9ea; --accent: #a82068; --accent-text: #fff; --accent-foreground: #a82068; --soft: rgba(232,123,177,.2); --logo-shadow: 0 12px 30px rgba(118,79,133,.18); }
+    :root[data-theme="mono"] { --bg: #fff; --panel: #fff; --text: #111; --muted: #555; --line: #bdbdbd; --accent: #111; --accent-text: #fff; --accent-foreground: #111; --soft: #eee; --logo-shadow: none; }
+    :root[data-theme="mono"][data-theme-mode="dark"] { color-scheme: dark; --bg: #111; --panel: #171717; --text: #f5f5f5; --muted: #c0c0c0; --line: #555; --accent: #f5f5f5; --accent-text: #111; --accent-foreground: #f5f5f5; --soft: #292929; }
+    :root[data-theme="macos"][data-theme-mode="dark"] { color-scheme: dark; --bg: #1e1e1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #aeaeb2; --line: rgba(255,255,255,.12); --accent: #2ecc8f; --accent-text: #06192d; --accent-foreground: #2ecc8f; --soft: rgba(10,132,255,.18); --logo-shadow: 0 12px 30px rgba(0,0,0,.3); }
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="macos"][data-theme-mode="system"] { color-scheme: dark; --bg: #1e1e1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #aeaeb2; --line: rgba(255,255,255,.12); --accent: #0a84ff; --accent-text: #06192d; --accent-foreground: #69b4ff; --soft: rgba(10,132,255,.18); --logo-shadow: 0 12px 30px rgba(0,0,0,.3); }
+      :root[data-theme="mono"][data-theme-mode="system"] { color-scheme: dark; --bg: #111; --panel: #171717; --text: #f5f5f5; --muted: #c0c0c0; --line: #555; --accent: #f5f5f5; --accent-text: #111; --accent-foreground: #f5f5f5; --soft: #292929; }
+    }
+    :root[data-theme="mono"][data-theme-mode="light"], :root[data-theme="macos"][data-theme-mode="light"] { color-scheme: light; }
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 360px; min-height: 100vh; display: grid; place-items: center; padding: 32px; }
+    :root[data-theme="anime"] body { background: linear-gradient(145deg, #fff7fb, #eff6ff 55%, #f6f0ff); }
     main { width: min(680px, 100%); text-align: center; }
-    .logo { width: 144px; height: 144px; object-fit: contain; filter: drop-shadow(0 12px 30px #8b5cf677); }
+    .logo { width: 144px; height: 144px; object-fit: contain; filter: drop-shadow(var(--logo-shadow)); }
     h1 { margin: 14px 0 6px; font-size: 34px; letter-spacing: -.04em; }
-    .tagline { margin: 0; color: #c4b5fd; font-size: 17px; font-weight: 650; }
-    .description { max-width: 560px; margin: 16px auto 24px; color: #c5bfd1; line-height: 1.65; }
+    .tagline { margin: 0; color: var(--accent-foreground); font-size: 17px; font-weight: 650; }
+    .description { max-width: 560px; margin: 16px auto 24px; color: var(--muted); line-height: 1.65; }
     .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin: 22px 0 28px; }
-    .badge { padding: 8px 12px; border: 1px solid #44365c; border-radius: 999px; background: #1b1429; color: #ddd4f3; font-size: 12px; }
+    .badge { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 12px; }
     .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
-    a { color: #fff; text-decoration: none; font-weight: 650; }
-    .button { display: inline-block; padding: 11px 17px; border: 1px solid #8058d6; border-radius: 10px; background: #7044c7; }
-    .button.secondary { background: #1b1429; border-color: #44365c; }
-    .version { margin-top: 22px; color: #9c91ac; font-size: 12px; }
+    a { color: var(--accent-foreground); text-decoration: none; font-weight: 650; }
+    .button { display: inline-block; padding: 11px 17px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent); }
+    a.button { color: var(--accent-text); }
+    .button.secondary { background: var(--panel); color: var(--text); border-color: var(--line); }
+    .version { margin-top: 22px; color: var(--muted); font-size: 12px; }
+    :root[data-theme="gamer-neon"] .button { box-shadow: 0 0 16px rgba(168,85,247,.25); }
+    :root[data-theme="mono"] .button, :root[data-theme="mono"] .badge { box-shadow: none; border-radius: 0; }
   </style>
 </head>
 <body>
@@ -156,7 +171,11 @@ func showAboutWindow() error {
 	if err := os.WriteFile(iconPath, aboutImage, 0600); err != nil {
 		return fmt.Errorf("сохранение иконки окна «О программе»: %w", err)
 	}
-	page, err := renderAboutPage(appVersion, "about.png")
+	theme, err := readUIThemePreference()
+	if err != nil {
+		return fmt.Errorf("чтение оформления окна «О программе»: %w", err)
+	}
+	page, err := renderAboutPageWithTheme(appVersion, "about.png", theme)
 	if err != nil {
 		return fmt.Errorf("подготовка окна «О программе»: %w", err)
 	}
@@ -171,11 +190,19 @@ func showAboutWindow() error {
 }
 
 func renderAboutPage(version, iconURL string) ([]byte, error) {
+	return renderAboutPageWithTheme(version, iconURL, uiThemePreference{Name: "classic", Mode: "dark"})
+}
+
+func renderAboutPageWithTheme(version, iconURL string, theme uiThemePreference) ([]byte, error) {
+	if !validUITheme(theme.Name, theme.Mode) {
+		return nil, fmt.Errorf("invalid UI theme %q with mode %q", theme.Name, theme.Mode)
+	}
 	var page strings.Builder
 	if err := aboutPageTemplate.Execute(&page, struct {
 		Version string
 		IconURL string
-	}{Version: version, IconURL: iconURL}); err != nil {
+		Theme   uiThemePreference
+	}{Version: version, IconURL: iconURL, Theme: theme}); err != nil {
 		return nil, err
 	}
 	return []byte(page.String()), nil
@@ -280,7 +307,7 @@ func updaterInstallDirectory(executableDirectory string) string {
 }
 
 func resolvedConfigDirectory() string {
-	configDir, err := os.UserConfigDir()
+	configDir, err := uiThemeConfigDirectory()
 	if err != nil {
 		return ""
 	}
@@ -361,6 +388,14 @@ func showManagerWindow(dataDir string) error {
 			setErrorTooltip(fmt.Errorf("updater UI завершился с ошибкой: %w", err))
 		}
 	}()
+	theme, err := readUIThemePreference()
+	if err != nil {
+		return fmt.Errorf("чтение оформления менеджера обновлений: %w", err)
+	}
+	managerURL, err = addThemeQuery(managerURL, theme)
+	if err != nil {
+		return fmt.Errorf("передача оформления менеджеру обновлений: %w", err)
+	}
 	if err := openAppWindow(managerURL, "", managerWindowSize); err != nil {
 		return fmt.Errorf("открытие менеджера обновлений: %w", err)
 	}

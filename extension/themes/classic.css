@@ -1,0 +1,51 @@
+:root[data-theme="classic"],
+[data-theme="classic"] {
+  color-scheme: dark;
+  --bg: #0c0e12;
+  --bg-hero: #10141b;
+  --panel: #151922;
+  --panel-2: #1c212c;
+  --text: #eef0f4;
+  --muted: #7d8594;
+  --accent: #2ecc8f;
+  --accent-dim: #1f6b4d;
+  --accent-foreground: #2ecc8f;
+  --accent-hover: #4ee0a6;
+  --accent-soft: rgba(46, 204, 143, 0.12);
+  --accent-text: #06281b;
+  --danger: #e5646a;
+  --danger-soft: rgba(229, 100, 106, 0.1);
+  --warn: #e0b45c;
+  --status-error: #e5646a;
+  --status-success: #2ecc8f;
+  --status-warning: #e0b45c;
+  --border: #252b37;
+  --border-strong: #313a4a;
+  --focus: #2ecc8f;
+  --hover: rgba(255, 255, 255, 0.02);
+  --hero-background: radial-gradient(circle at 50% 36%, rgba(46, 204, 143, 0.1), transparent 62%), var(--bg-hero);
+  --power-shadow: 0 0 0 10px rgba(255, 255, 255, 0.02), 0 14px 40px rgba(0, 0, 0, 0.45);
+  --power-active: linear-gradient(160deg, #3fe0a2, #1f9a6a);
+  --power-glow: 0 0 0 10px var(--accent-soft), 0 0 48px rgba(46, 204, 143, 0.35);
+  --power-glow-strong: 0 0 0 14px var(--accent-soft), 0 0 70px rgba(46, 204, 143, 0.55);
+  --toast-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --surface-shadow: none;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-sans: -apple-system, "Segoe UI", Roboto, sans-serif;
+  --motion-fast: 150ms;
+  --motion-pulse: 2.6s;
+  --motion-spin: 900ms;
+  --motion-expand: 220ms;
+}
+
+[data-theme="classic"] .set-card,
+[data-theme="classic"] .hero-server {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+[data-theme="classic"] .power.on {
+  color: #ffffff;
+}

@@ -1,9 +1,74 @@
 package main
 
 import (
+	"net/url"
+	"os"
+	"os/user"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestUIThemeConfigDirectoryFallsBackToCurrentUsersHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", "")
+	currentUser, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := uiThemeConfigDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(currentUser.HomeDir, ".config")
+	if runtime.GOOS == "darwin" {
+		want = filepath.Join(currentUser.HomeDir, "Library", "Application Support")
+	} else if runtime.GOOS == "windows" {
+		want = filepath.Join(currentUser.HomeDir, "AppData", "Roaming")
+	}
+	if got != want {
+		t.Fatalf("theme config directory = %q, want %q", got, want)
+	}
+	if got := resolvedConfigDirectory(); got != filepath.Join(want, "vless-eevee") {
+		t.Fatalf("resolved tray config directory = %q, want %q", got, filepath.Join(want, "vless-eevee"))
+	}
+}
+
+func TestReadUIThemePreferenceUsesSavedUserConfig(t *testing.T) {
+	configDir := t.TempDir()
+	preferenceDir := configDir
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("APPDATA", configDir)
+	case "darwin":
+		home := filepath.Join(configDir, "home")
+		if err := os.MkdirAll(home, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", home)
+		preferenceDir = filepath.Join(home, "Library", "Application Support")
+	default:
+		t.Setenv("XDG_CONFIG_HOME", configDir)
+	}
+	path := filepath.Join(preferenceDir, "vless-eevee", "ui-theme.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"name":"anime","mode":"light"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readUIThemePreference()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != (uiThemePreference{Name: "anime", Mode: "light"}) {
+		t.Fatalf("read UI theme preference = %+v", got)
+	}
+}
 
 func TestTrayMenuHasExactlyThreeItems(t *testing.T) {
 	want := []string{"Менеджер обновлений", "О программе", "Выход"}
@@ -57,6 +122,44 @@ func TestRenderAboutPage(t *testing.T) {
 	}
 	if strings.Contains(text, `<p class="version">Версия helper: <script>`) {
 		t.Fatal("about page did not escape the version")
+	}
+}
+
+func TestRenderAboutPageUsesSelectedTheme(t *testing.T) {
+	page, err := renderAboutPageWithTheme("1.2.3", "about.png", uiThemePreference{Name: "anime", Mode: "light"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), `<html lang="ru" data-theme="anime" data-theme-mode="light">`) {
+		t.Fatal("about page does not include selected theme")
+	}
+}
+
+func TestAddThemeQueryPreservesUpdaterToken(t *testing.T) {
+	got, err := addThemeQuery("http://127.0.0.1:43210/?t=secret", uiThemePreference{Name: "mono", Mode: "dark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Get("t") != "secret" || parsed.Query().Get("theme") != "mono" || parsed.Query().Get("mode") != "dark" {
+		t.Fatalf("theme URL query = %q", parsed.RawQuery)
+	}
+}
+
+func TestAddThemeQuerySupportsClassic(t *testing.T) {
+	got, err := addThemeQuery("http://127.0.0.1:43210/", uiThemePreference{Name: "classic", Mode: "dark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Get("theme") != "classic" || parsed.Query().Get("mode") != "dark" {
+		t.Fatalf("Classic theme URL query = %q", parsed.RawQuery)
 	}
 }
 

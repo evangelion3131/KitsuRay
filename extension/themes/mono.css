@@ -1,0 +1,124 @@
+:root[data-theme="mono"],
+[data-theme="mono"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-hero: #f5f5f5;
+  --panel: #ffffff;
+  --panel-2: #f0f0f0;
+  --text: #111111;
+  --muted: #555555;
+  --accent: #111111;
+  --accent-dim: #444444;
+  --accent-soft: rgba(0, 0, 0, 0.08);
+  --accent-text: #ffffff;
+  --accent-foreground: #111111;
+  --accent-hover: #333333;
+  --danger: #222222;
+  --danger-soft: #eeeeee;
+  --warn: #333333;
+  --status-success: #111111;
+  --status-error: #111111;
+  --status-warning: #111111;
+  --border: #bdbdbd;
+  --border-strong: #666666;
+  --hover: #f3f3f3;
+  --focus: #111111;
+  --hero-background: #f5f5f5;
+  --power-shadow: none;
+  --power-active: #111111;
+  --power-glow: none;
+  --power-glow-strong: none;
+  --toast-shadow: none;
+  --surface-shadow: none;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --motion-fast: 150ms;
+  --motion-pulse: 0s;
+  --motion-spin: 900ms;
+  --motion-expand: 220ms;
+}
+
+:root[data-theme="mono"][data-theme-mode="dark"],
+[data-theme="mono"][data-theme-mode="dark"] {
+  color-scheme: dark;
+  --bg: #111111;
+  --bg-hero: #171717;
+  --panel: #171717;
+  --panel-2: #242424;
+  --text: #f5f5f5;
+  --muted: #c0c0c0;
+  --accent: #f5f5f5;
+  --accent-dim: #bdbdbd;
+  --accent-soft: rgba(255, 255, 255, 0.12);
+  --accent-text: #111111;
+  --accent-foreground: #f5f5f5;
+  --accent-hover: #dddddd;
+  --danger: #f5f5f5;
+  --danger-soft: #292929;
+  --warn: #f5f5f5;
+  --status-success: #f5f5f5;
+  --status-error: #f5f5f5;
+  --status-warning: #f5f5f5;
+  --border: #555555;
+  --border-strong: #999999;
+  --hover: #222222;
+  --focus: #ffffff;
+  --hero-background: #171717;
+  --power-active: #f5f5f5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="mono"][data-theme-mode="system"],
+  [data-theme="mono"][data-theme-mode="system"] {
+    color-scheme: dark;
+    --bg: #111111;
+    --bg-hero: #171717;
+    --panel: #171717;
+    --panel-2: #242424;
+    --text: #f5f5f5;
+    --muted: #c0c0c0;
+    --accent: #f5f5f5;
+    --accent-dim: #bdbdbd;
+    --accent-soft: rgba(255, 255, 255, 0.12);
+    --accent-text: #111111;
+    --accent-foreground: #f5f5f5;
+    --accent-hover: #dddddd;
+    --danger: #f5f5f5;
+    --danger-soft: #292929;
+    --warn: #f5f5f5;
+    --status-success: #f5f5f5;
+    --status-error: #f5f5f5;
+    --status-warning: #f5f5f5;
+    --border: #555555;
+    --border-strong: #999999;
+    --hover: #222222;
+    --focus: #ffffff;
+    --hero-background: #171717;
+    --power-active: #f5f5f5;
+  }
+}
+
+:root[data-theme="mono"][data-theme-mode="light"],
+[data-theme="mono"][data-theme-mode="light"] {
+  color-scheme: light;
+}
+
+[data-theme="mono"] .server .ping.good::before,
+[data-theme="mono"] .server .speed.good::before { content: "✓ "; }
+[data-theme="mono"] .server .ping.slow::before { content: "! "; }
+[data-theme="mono"] .server .ping.bad::before,
+[data-theme="mono"] .server .speed.bad::before { content: "× "; }
+[data-theme="mono"] .server .ping.good,
+[data-theme="mono"] .server .speed.good,
+[data-theme="mono"] .server .ping.slow,
+[data-theme="mono"] .server .ping.bad,
+[data-theme="mono"] .server .speed.bad { color: var(--text); border-color: var(--border-strong); }
+[data-theme="mono"] .power,
+[data-theme="mono"] .ghost,
+[data-theme="mono"] .toggle,
+[data-theme="mono"] .set-card,
+[data-theme="mono"] .group,
+[data-theme="mono"] .hero-server,
+[data-theme="mono"] .toast { box-shadow: none; }

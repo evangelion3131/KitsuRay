@@ -1,0 +1,343 @@
+:root[data-theme="macos"],
+[data-theme="macos"] {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --bg-hero: #ececec;
+  --panel: #ffffff;
+  --panel-2: #ececec;
+  --text: #1d1d1f;
+  --muted: #636366;
+  --accent: #2ecc8f;
+  --accent-dim: #1f6b4d;
+  --accent-soft: rgba(46, 204, 143, 0.14);
+  --accent-text: #06192d;
+  --accent-foreground: #2ecc8f;
+  --accent-hover: #4ee0a6;
+  --danger: #b4232d;
+  --danger-soft: rgba(180, 35, 45, 0.1);
+  --warn: #855800;
+  --status-success: #1d7f37;
+  --status-error: #b4232d;
+  --status-warning: #855800;
+  --border: rgba(0, 0, 0, 0.1);
+  --border-strong: rgba(0, 0, 0, 0.18);
+  --hover: rgba(60, 60, 67, 0.06);
+  --focus: #2ecc8f;
+  --hero-background: linear-gradient(160deg, rgba(46, 204, 143, .28), transparent 60%), var(--bg-hero);
+  --power-shadow: 0 5px 16px rgba(0, 0, 0, 0.12);
+  --power-active: linear-gradient(160deg, #3fe0a2, #1f9a6a);
+  --power-glow: none;
+  --power-glow-strong: none;
+  --toast-shadow: 0 5px 18px rgba(0, 0, 0, 0.14);
+  --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --radius: 12px;
+  --radius-sm: 10px;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif;
+  --motion-fast: 180ms;
+  --motion-pulse: 0s;
+  --motion-spin: 900ms;
+  --motion-expand: 220ms;
+}
+
+:root[data-theme="macos"][data-theme-mode="dark"],
+[data-theme="macos"][data-theme-mode="dark"],
+:root[data-theme="macos"][data-theme-mode="system"][data-theme-system="dark"] {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --bg-hero: #252527;
+  --panel: #2c2c2e;
+  --panel-2: #38383a;
+  --text: #f5f5f7;
+  --muted: #aeaeb2;
+  --accent: #2ecc8f;
+  --accent-dim: #1f6b4d;
+  --accent-soft: rgba(46, 204, 143, 0.20);
+  --accent-text: #06192d;
+  --accent-foreground: #2ecc8f;
+  --accent-hover: #4ee0a6;
+  --danger: #ff6961;
+  --danger-soft: rgba(255, 105, 97, 0.14);
+  --warn: #ffd60a;
+  --status-success: #30d158;
+  --status-error: #ff6961;
+  --status-warning: #ffd60a;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --hover: rgba(255, 255, 255, 0.07);
+  --focus: #2ecc8f;
+  --hero-background: linear-gradient(160deg, rgba(46, 204, 143, .16), transparent 60%), var(--bg-hero);
+  --power-shadow: 0 5px 18px rgba(0, 0, 0, 0.35);
+  --power-active: linear-gradient(160deg, #3fe0a2, #1f9a6a);
+  --power-glow: none;
+  --power-glow-strong: none;
+  --toast-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="macos"][data-theme-mode="system"],
+  [data-theme="macos"][data-theme-mode="system"] {
+    color-scheme: dark;
+    --bg: #1e1e1e;
+    --bg-hero: #252527;
+    --panel: #2c2c2e;
+    --panel-2: #38383a;
+    --text: #f5f5f7;
+    --muted: #aeaeb2;
+    --accent: #2ecc8f;
+    --accent-dim: #1f6b4d;
+    --accent-soft: rgba(46, 204, 143, 0.20);
+    --accent-text: #06192d;
+    --accent-foreground: #2ecc8f;
+    --accent-hover: #4ee0a6;
+    --danger: #ff6961;
+    --danger-soft: rgba(255, 105, 97, 0.14);
+    --warn: #ffd60a;
+    --status-success: #30d158;
+    --status-error: #ff6961;
+    --status-warning: #ffd60a;
+    --border: rgba(255, 255, 255, 0.12);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --hover: rgba(255, 255, 255, 0.07);
+    --focus: #2ecc8f;
+    --hero-background: linear-gradient(160deg, rgba(46, 204, 143, .16), transparent 60%), var(--bg-hero);
+    --power-shadow: 0 5px 18px rgba(0, 0, 0, 0.35);
+    --power-active: linear-gradient(160deg, #3fe0a2, #1f9a6a);
+    --power-glow: none;
+    --power-glow-strong: none;
+    --toast-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+    --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+}
+
+[data-theme="macos"] {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  font-feature-settings: "kern" 1, "liga" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="macos"] body {
+  border: 0.5px solid var(--border);
+  border-radius: 13px;
+  background-color: var(--bg);
+}
+
+[data-theme="macos"] svg {
+  stroke-width: 1.5;
+}
+
+[data-theme="macos"] * {
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="macos"] h1,
+[data-theme="macos"] .hero-status,
+[data-theme="macos"] .settings-head h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+[data-theme="macos"] .hero-hint,
+[data-theme="macos"] .hero-meta,
+[data-theme="macos"] .row-desc,
+[data-theme="macos"] .theme-choice-copy {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+[data-theme="macos"] .top {
+  height: 50px;
+  padding: 0 14px;
+  border-bottom-width: 0.5px;
+}
+
+[data-theme="macos"] .hero {
+  padding: 22px 18px 16px;
+}
+
+[data-theme="macos"] .list-pane {
+  padding: 16px 18px 0;
+}
+
+[data-theme="macos"] .set-group h3 {
+  font-weight: 600;
+}
+
+[data-theme="macos"] .set-card {
+  border-radius: 10px;
+  box-shadow: var(--surface-shadow);
+}
+
+[data-theme="macos"] .row {
+  min-height: 40px;
+  padding: 9px 13px;
+}
+
+[data-theme="macos"] .row + .row,
+[data-theme="macos"] .import-box + .row {
+  border-top-width: 0.5px;
+}
+
+[data-theme="macos"] .row + .import-box {
+  position: relative;
+  border-top-color: transparent;
+}
+
+[data-theme="macos"] .row + .import-box::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 13px;
+  right: 0;
+  height: 0.5px;
+  background: var(--border);
+}
+
+[data-theme="macos"] .row + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 13px;
+  right: 0;
+  height: 0.5px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+[data-theme="macos"] .row { position: relative; }
+[data-theme="macos"] .row + .row { border-top-color: transparent; }
+[data-theme="macos"] .import-box + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 13px;
+  right: 0;
+  height: 0.5px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+[data-theme="macos"] .theme-mode-row {
+  align-items: center;
+}
+
+[data-theme="macos"] .theme-mode-control {
+  display: inline-flex;
+  padding: 2px;
+  gap: 1px;
+  border: 0.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+[data-theme="macos"] .theme-mode-control label {
+  position: relative;
+  cursor: pointer;
+}
+
+[data-theme="macos"] .theme-mode-control input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+[data-theme="macos"] .theme-mode-control span {
+  display: block;
+  min-width: 52px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-align: center;
+  transition: background var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+[data-theme="macos"] .theme-mode-control input:checked + span {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme="macos"] .theme-mode-control input:focus-visible + span {
+  box-shadow: 0 0 0 3px rgba(46, 204, 143, 0.40);
+}
+
+[data-theme="macos"] .theme-mode-control input:disabled + span {
+  opacity: 0.45;
+}
+
+[data-theme="macos"] .switch input:checked + .track {
+  background: #34c759;
+  border-color: #34c759;
+}
+
+[data-theme="macos"] .switch input:checked + .track::after {
+  background: #fff;
+}
+
+[data-theme="macos"] .switch input:focus-visible + .track {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(46, 204, 143, 0.40);
+}
+
+[data-theme="macos"] .power {
+  width: 152px;
+  height: 152px;
+  border: 0;
+  box-shadow: var(--power-shadow);
+  transition-duration: 180ms;
+}
+
+[data-theme="macos"] .power.on {
+  color: #fff;
+  background: var(--power-active);
+  box-shadow: var(--power-shadow);
+  animation: none;
+}
+
+[data-theme="macos"] .power.busy::after {
+  border-width: 2px;
+  border-top-color: var(--accent);
+}
+
+[data-theme="macos"] .dot.on {
+  box-shadow: none;
+}
+
+[data-theme="macos"] .latency,
+[data-theme="macos"] .traffic,
+[data-theme="macos"] .hero-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="macos"] button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+[data-theme="macos"] input:focus-visible,
+[data-theme="macos"] select:focus-visible,
+[data-theme="macos"] textarea:focus-visible,
+[data-theme="macos"] button:focus-visible,
+[data-theme="macos"] a:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(46, 204, 143, 0.40);
+}
+
+[data-theme="macos"] .set-card,
+[data-theme="macos"] .hero-server {
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="macos"] *,
+  [data-theme="macos"] *::before,
+  [data-theme="macos"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
