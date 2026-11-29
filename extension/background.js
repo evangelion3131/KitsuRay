@@ -15,7 +15,7 @@ const ALARM = "subs-tick";
 const TICK_MINUTES = 15;            // как часто проверяем, не пора ли обновить подписки
 const RETRY_MS = 15 * 60 * 1000;    // после неудачи повторяем не чаще
 const LATENCY_TIMEOUT_MS = 20000;
-const SPEED_SETUP_TIMEOUT_MS = 5000;
+const SPEED_HELPER_TIMEOUT_MS = 360000;
 
 let nativePort = null; // держит service worker живым, пока соединение открыто (Chrome 116+)
 let pending = new Map(); // id -> resolve
@@ -496,6 +496,7 @@ let speedsP = null;
 let measurementQueue = [];
 let measurementLoopRunning = false;
 let activeMeasurement = null;
+const cancelledMeasurements = new Set();
 
 function getPings() {
   pingsP ||= (async () => {
@@ -579,12 +580,13 @@ async function runMeasurementLoop() {
         ...(kind === "speed"
           ? {
               speedTestMB: currentData.settings.speedTestMB,
-              speedTimeoutSeconds: currentData.settings.speedTimeoutSeconds
+              speedTimeoutSeconds: currentData.settings.speedTimeoutSeconds,
+              speedTestWorkers: currentData.settings.speedTestWorkers
             }
           : {})
       };
       const timeoutMs = kind === "speed"
-        ? currentData.settings.speedTimeoutSeconds * 1000 + SPEED_SETUP_TIMEOUT_MS
+        ? SPEED_HELPER_TIMEOUT_MS
         : LATENCY_TIMEOUT_MS;
       const res = await callHelper(
         kind === "speed" ? "speed" : "latency",
@@ -592,13 +594,22 @@ async function runMeasurementLoop() {
         timeoutMs
       );
       activeMeasurement = null;
-      state.results[id] = kind === "speed"
-        ? res.ok && Number.isFinite(res.speedMbps) && res.speedMbps > 0
-          ? { state: "done", mbps: res.speedMbps, at: Date.now() }
-          : { state: "error", err: res.error || "нет ответа" }
-        : res.ok && typeof res.ms === "number"
-          ? { state: "done", ms: Math.round(res.ms), at: Date.now() }
-          : { state: "error", err: res.error || "нет ответа" };
+      if (cancelledMeasurements.delete(id)) {
+        delete state.results[id];
+      } else {
+        state.results[id] = kind === "speed"
+          ? res.ok && Number.isFinite(res.speedMbps) && res.speedMbps > 0
+            ? { state: "done", mbps: res.speedMbps, at: Date.now() }
+            : {
+                state: "error",
+                status: res.speedStatus || "",
+                category: res.speedCategory || "",
+                err: res.speedReason || res.error || "нет ответа"
+              }
+          : res.ok && typeof res.ms === "number"
+            ? { state: "done", ms: Math.round(res.ms), at: Date.now() }
+            : { state: "error", err: res.error || "нет ответа" };
+      }
       state.running = measurementQueue.some((item) => item.kind === kind);
       await saveMeasurementState(kind, state);
     }
@@ -621,8 +632,11 @@ async function stopMeasurements(kind) {
     delete state.results[pingId(item.ref)];
     return false;
   });
+  const activeId = activeMeasurement?.kind === kind ? pingId(activeMeasurement.ref) : "";
+  if (activeId && kind === "speed") cancelledMeasurements.add(activeId);
   state.running = activeMeasurement?.kind === kind || measurementQueue.some((item) => item.kind === kind);
   await saveMeasurementState(kind, state);
+  if (activeId && kind === "speed") await callHelper("cancelSpeed", {}, 5000);
 }
 
 // ---------- резервная копия и сброс ----------

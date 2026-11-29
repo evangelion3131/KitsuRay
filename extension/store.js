@@ -22,14 +22,16 @@ export const DEFAULT_SETTINGS = {
   leakProtection: true,
   showTech: true,
   speedTestMB: 1,
-  speedTimeoutSeconds: 3,
+  speedTimeoutSeconds: 15,
+  speedTestWorkers: 4,
   sort: "default", // "default" | "ping" | "speed"
   bypassHosts: []
 };
 
 export const INTERVALS = [1, 2, 4, 6, 12, 24];
 const SPEED_TEST_SIZES_MB = [1, 5, 10, 50];
-const SPEED_TIMEOUT_OPTIONS_SECONDS = [1, 2, 3, 5, 10];
+const SPEED_TIMEOUT_OPTIONS_SECONDS = [1, 2, 3, 5, 10, 15, 20];
+const SPEED_TEST_WORKER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 const KEYS = ["subs", "manual", "selected", "favorites", "settings", "ui"];
 
@@ -48,6 +50,10 @@ export function sanitizeSettings(s) {
   const speedTimeoutSeconds = Number(s.speedTimeoutSeconds);
   if (SPEED_TIMEOUT_OPTIONS_SECONDS.includes(speedTimeoutSeconds)) {
     out.speedTimeoutSeconds = speedTimeoutSeconds;
+  }
+  const speedTestWorkers = Number(s.speedTestWorkers);
+  if (SPEED_TEST_WORKER_OPTIONS.includes(speedTestWorkers)) {
+    out.speedTestWorkers = speedTestWorkers;
   }
   if (s.sort === "ping" || s.sort === "speed" || s.sort === "default") out.sort = s.sort;
   if (Array.isArray(s.bypassHosts)) {

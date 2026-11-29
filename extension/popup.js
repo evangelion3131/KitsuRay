@@ -43,6 +43,7 @@ const optLeakProtection = $("optLeakProtection");
 const optShowTech = $("optShowTech");
 const optSpeedTestMB = $("optSpeedTestMB");
 const optSpeedTimeoutSeconds = $("optSpeedTimeoutSeconds");
+const optSpeedTestWorkers = $("optSpeedTestWorkers");
 const bypassHostInput = $("bypassHostInput");
 const bypassHostAddBtn = $("bypassHostAddBtn");
 const bypassHostsList = $("bypassHostsList");
@@ -142,6 +143,44 @@ function rel(ts) {
 }
 
 const sameRef = (a, b) => !!a && !!b && a.src === b.src && a.key === b.key;
+
+const SPEED_STATUS_LABELS = {
+  config_invalid: "Некорректная конфигурация ядра",
+  unsupported_by_core: "Ядро не поддерживает этот транспорт",
+  server_unavailable: "Сервер недоступен",
+  handshake_failed: "Ошибка рукопожатия с сервером",
+  upstream_failed: "Соединение прервано до ответа",
+  proxy_unreachable: "Локальный прокси ядра недоступен",
+  timeout: "Истекло время ожидания",
+  rate_limited: "Слишком много запросов",
+  core_failed: "Не удалось запустить ядро",
+  network_error: "Ошибка сети"
+};
+
+function cleanSpeedErrorText(value) {
+  const entities = {
+    "&quot;": "\"", "&#34;": "\"", "&apos;": "'", "&#39;": "'",
+    "&lt;": "<", "&gt;": ">", "&amp;": "&"
+  };
+  let text = String(value || "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  for (let pass = 0; pass < 2; pass++) {
+    text = text.replace(/&(?:quot|apos|lt|gt|amp|#34|#39);/g, (entity) => entities[entity] || entity);
+  }
+  return text
+    .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, "[адрес]")
+    .replace(/(?:~|[A-Za-z]:[\\/]|\/(?:home|Users|tmp|var|etc|opt|root)\/)[^\s"'<>]+/g, "[путь]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g, "[адрес]")
+    .replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?\b/gi, "[адрес]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(-500);
+}
+
+function speedStatusLabel(result) {
+  return SPEED_STATUS_LABELS[result?.category] ||
+    SPEED_STATUS_LABELS[result?.status] ||
+    "Не удалось измерить скорость";
+}
 
 async function send(msg) {
   try {
@@ -639,7 +678,10 @@ function buildRow(g, s) {
   } else if (speedResult?.state === "error") {
     speed.textContent = "×";
     speed.classList.add("bad");
-    speed.title = (speedResult.err || "Не удалось измерить скорость") + ". Нажмите, чтобы повторить";
+    const statusLabel = speedStatusLabel(speedResult);
+    const detail = cleanSpeedErrorText(speedResult.err);
+    speed.title = `${statusLabel}${detail ? `: ${detail}` : ""}. Нажмите для подробностей`;
+    speed.setAttribute("aria-label", speed.title);
   } else {
     speed.classList.add("idle");
     speed.innerHTML = icon("speed");
@@ -647,6 +689,14 @@ function buildRow(g, s) {
   }
   speed.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (speedResult?.state === "error") {
+      const message = speed.title.replace(/\. Нажмите для подробностей$/, "");
+      toast(message, {
+        kind: "error",
+        action: { label: "Повторить", run: () => speedRefs([ref]) }
+      });
+      return;
+    }
     speedRefs([ref]);
   });
   row.append(speed);
@@ -1032,6 +1082,7 @@ function syncSettingsUI() {
   optShowTech.checked = s.showTech;
   optSpeedTestMB.value = String(s.speedTestMB);
   optSpeedTimeoutSeconds.value = String(s.speedTimeoutSeconds);
+  optSpeedTestWorkers.value = String(s.speedTestWorkers);
 
   for (const control of [optInterval, optUpdateOnStart]) {
     control.disabled = !s.autoUpdate;
@@ -1289,6 +1340,7 @@ function bindEvents() {
   optShowTech.addEventListener("change", () => saveSetting({ showTech: optShowTech.checked }));
   optSpeedTestMB.addEventListener("change", () => saveSetting({ speedTestMB: Number(optSpeedTestMB.value) }));
   optSpeedTimeoutSeconds.addEventListener("change", () => saveSetting({ speedTimeoutSeconds: Number(optSpeedTimeoutSeconds.value) }));
+  optSpeedTestWorkers.addEventListener("change", () => saveSetting({ speedTestWorkers: Number(optSpeedTestWorkers.value) }));
   refreshNowBtn.addEventListener("click", refreshAll);
   exportBtn.addEventListener("click", copyBackup);
   importToggleBtn.addEventListener("click", () => {
