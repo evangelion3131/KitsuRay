@@ -213,6 +213,8 @@ OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"
 PORTABLE_DIR="$TMP_DIR/portable"
 mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
+mkdir -p "$PORTABLE_DIR/extension"
+cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
 cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-macos-${GOARCH}.json"
 tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/vless-eevee.macos.${PORTABLE_ARCH}.portable.tar.gz" .
 pkgbuild \

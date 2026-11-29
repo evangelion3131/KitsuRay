@@ -52,6 +52,31 @@ if "privacy" not in manifest["permissions"]:
     fail("extension is missing the Chrome privacy permission")
 if set(manifest.get("host_permissions", [])) != {"https://api.ipify.org/*"}:
     fail("extension must request only the IP-check API host permission")
+if manifest.get("optional_host_permissions", []):
+    fail("extension must not request optional access to arbitrary hosts")
+
+extension_sources = sorted(
+    path for path in (ROOT / "extension").rglob("*")
+    if path.suffix in {".js", ".html"}
+)
+direct_fetches = []
+for path in extension_sources:
+    source = path.read_text()
+    if "XMLHttpRequest" in source:
+        fail(f"extension must not use XMLHttpRequest: {path.name}")
+    for match in re.finditer(r"\bfetch\s*\(", source):
+        direct_fetches.append((path.name, source[match.start():match.start() + 100]))
+if len(direct_fetches) != 1 or \
+        direct_fetches[0][0] != "popup.js" or \
+        'fetch("https://api.ipify.org?format=json"' not in direct_fetches[0][1]:
+    fail("the only direct extension fetch must be the IP check to api.ipify.org")
+background_source = (ROOT / "extension/background.js").read_text()
+subscription_source = (ROOT / "extension/subscription.js").read_text()
+helper_source = (ROOT / "helper/main.go").read_text()
+if 'const fetchViaHelper = (url) => callHelper("fetchSub", { url }, 20000);' not in background_source or \
+        "res = await fetchRaw(url)" not in subscription_source or \
+        'case "fetchSub":' not in helper_source or "client.Get(subURL)" not in helper_source:
+    fail("subscription downloads must remain delegated from the service worker to native helper")
 
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
@@ -102,6 +127,9 @@ if 'OUTPUT_DIR="${2:-$REPO_ROOT/dist}"' not in linux_text:
     fail("Linux package must support an isolated output directory")
 if ".crx" in linux_text.lower():
     fail("Linux package must not build or bundle a CRX")
+if 'mkdir -p "$PORTABLE_DIR/extension"' not in linux_text or \
+        'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in linux_text:
+    fail("Linux portable archive must include the legacy updater compatibility extension")
 if "trayapp" not in linux_text or "vless-eevee-tray.desktop" not in linux_text:
     fail("Linux package is missing the tray app")
 if "/usr/share/applications/vless-eevee.desktop" not in linux_text:
@@ -162,8 +190,9 @@ if 'OUTPUT="$OUTPUT_DIR/v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' in mac_text:
     fail("macOS package output path is malformed")
 if 'OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
     fail("macOS package output must include its version and architecture")
-if "mkdir -p \"$PORTABLE_DIR\"" not in mac_text or "$PORTABLE_DIR/extension" in mac_text:
-    fail("macOS portable archive must not contain the browser extension")
+if 'mkdir -p "$PORTABLE_DIR/extension"' not in mac_text or \
+        'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in mac_text:
+    fail("macOS portable archive must include the legacy updater compatibility extension")
 if 'chrome-extension://$EXTENSION_ID/' not in mac_text or \
         'chrome-extension://$LEGACY_EXTENSION_ID/' not in mac_text or \
         '__CURRENT_EXTENSION_ID__' not in mac_text or '__LEGACY_EXTENSION_ID__' not in mac_text:
@@ -172,8 +201,9 @@ if 'chrome-extension://$EXTENSION_ID/' not in mac_text or \
 windows_text = scripts[2].read_text()
 if '$OutputPath = Join-Path $OutputDir "vless-eevee.v$Version.windows.x64.msi"' not in windows_text:
     fail("Windows package output must include its version and architecture")
-if "PortableExtensionDir" in windows_text or 'extension\\*' in windows_text:
-    fail("Windows portable archive must not contain the browser extension")
+if '$PortableExtensionDir = Join-Path $PortableDir "extension"' not in windows_text or \
+        'Join-Path $RepoRoot "extension\\*"' not in windows_text:
+    fail("Windows portable archive must include the legacy updater compatibility extension")
 if ".crx" in windows_text.lower():
     fail("Windows package must not build or bundle a CRX")
 if 'chrome-extension://$ExtensionId/' not in windows_text or \
@@ -266,9 +296,6 @@ if store_url not in readme or store_url not in (ROOT / "PRIVACY.md").read_text()
 if "Расширение скачивается отдельно из ZIP" in readme or \
         "На всех платформах расширение загружается вручную из ZIP" in readme:
     fail("README must not describe manual ZIP installation as the normal extension installation")
-if "extension/." in linux_text or "PortableExtensionDir" in windows_text or "$PORTABLE_DIR/extension" in mac_text:
-    fail("portable archives must not package the extension")
-
 tray_main = ROOT / "helper/trayapp/main.go"
 tray_dir = ROOT / "helper/trayapp"
 about_icon = tray_dir / "assets/about.png"
@@ -335,6 +362,10 @@ with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
             "cores": {"xray": "1.0.0", "sing-box": "1.0.0", "mihomo": "1.0.0"},
             "geo": {"geoip": "1.0.0", "geosite": "1.0.0"},
         }).encode(),
+        "extension/manifest.json": json.dumps({
+            "manifest_version": 3,
+            "version": "1.0.0",
+        }).encode(),
     }
     with tarfile.open(portable, "w:gz") as archive:
         for name, data in payloads.items():
@@ -353,8 +384,11 @@ with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
         fail("test release manifest must include helper and extension versions")
     with tarfile.open(output / portable.name, "r:gz") as archive:
         packed_components = json.load(archive.extractfile("components.json"))
+        packed_extension_manifest = json.load(archive.extractfile("extension/manifest.json"))
     if "extension" in packed_components:
         fail("test portable archive metadata must omit the extension")
+    if packed_extension_manifest["version"] != "9.9.9":
+        fail("test portable extension manifest must match the test release version")
     checksum_line = (output / "checksums.txt").read_text().splitlines()[1]
     checksum, name = checksum_line.split(maxsplit=1)
     if name != portable.name or checksum != hashlib.sha256((output / name).read_bytes()).hexdigest():

@@ -157,6 +157,8 @@ dpkg-deb --build --root-owner-group "$PACKAGE_ROOT" "$OUTPUT"
 PORTABLE_DIR="$TMP_DIR/portable"
 mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
+mkdir -p "$PORTABLE_DIR/extension"
+cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
 cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-linux-${ARCH}.json"
 tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/vless-eevee.linux.${ARCH}.portable.tar.gz" .
 echo "Created $OUTPUT"

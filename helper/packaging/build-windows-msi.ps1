@@ -94,6 +94,10 @@ try {
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
     Get-ChildItem -LiteralPath $PayloadDir -Exclude "$HostName.json", "icon.ico" |
         Copy-Item -Destination $PortableDir -Recurse -Force
+    $PortableExtensionDir = Join-Path $PortableDir "extension"
+    New-Item -ItemType Directory -Force -Path $PortableExtensionDir | Out-Null
+    Copy-Item -Path (Join-Path $RepoRoot "extension\*") `
+        -Destination $PortableExtensionDir -Recurse -Force
     Copy-Item (Join-Path $PayloadDir "components.json") (Join-Path $OutputDir "components-windows-x64.json")
     Compress-Archive -Path (Join-Path $PortableDir "*") `
         -DestinationPath (Join-Path $OutputDir "vless-eevee.windows.x64.portable.zip") -Force
