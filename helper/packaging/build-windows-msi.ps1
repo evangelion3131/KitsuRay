@@ -6,8 +6,16 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Manifest = Get-Content (Join-Path $RepoRoot "extension\manifest.json") -Raw | ConvertFrom-Json
 $Version = $Manifest.version
-$ExtensionId = "pflnlemikfjdffpkadjjemologkalkcl"
 $HostName = "com.vless.eevee.helper"
+$IdDefinitions = Get-Content (Join-Path $RepoRoot "helper\extension-ids.issinc") -Raw
+if ($IdDefinitions -notmatch '#define CurrentExtensionId "([^"]+)"') {
+    throw "Current extension ID is missing from helper\extension-ids.issinc."
+}
+$ExtensionId = $Matches[1]
+if ($IdDefinitions -notmatch '#define LegacyExtensionId "([^"]+)"') {
+    throw "Legacy extension ID is missing from helper\extension-ids.issinc."
+}
+$LegacyExtensionId = $Matches[1]
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $PayloadDir = Join-Path $TempDir "payload"
 $XrayArchive = Join-Path $TempDir "xray.zip"
@@ -64,10 +72,10 @@ try {
     if (-not $Python) { throw "Python 3 is required to download proxy cores." }
     if ([System.IO.Path]::GetFileNameWithoutExtension($Python.Source) -eq "py") {
         & $Python.Source -3 (Join-Path $PSScriptRoot "download-cores.py") windows amd64 $PayloadDir `
-            --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+            --helper-version $Version --xray-version $XrayVersion
     } else {
         & $Python.Source (Join-Path $PSScriptRoot "download-cores.py") windows amd64 $PayloadDir `
-            --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+            --helper-version $Version --xray-version $XrayVersion
     }
     if ($LASTEXITCODE -ne 0) { throw "Downloading sing-box and Mihomo failed." }
     Copy-Item (Join-Path $RepoRoot "helper\trayapp\icon.ico") (Join-Path $PayloadDir "icon.ico")
@@ -77,16 +85,15 @@ try {
         description     = "vless-eevee helper"
         path            = "C:\Program Files\vless-eevee\helper.exe"
         type            = "stdio"
-        allowed_origins = @("chrome-extension://$ExtensionId/")
+        allowed_origins = @("chrome-extension://$ExtensionId/", "chrome-extension://$LegacyExtensionId/")
     } | ConvertTo-Json
     Set-Content -Path (Join-Path $PayloadDir "$HostName.json") -Value $NativeManifest -Encoding ascii
 
     $PortableDir = Join-Path $TempDir "portable"
-    $PortableExtensionDir = Join-Path $PortableDir "extension"
-    New-Item -ItemType Directory -Force -Path $PortableExtensionDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
     Get-ChildItem -LiteralPath $PayloadDir -Exclude "$HostName.json", "icon.ico" |
         Copy-Item -Destination $PortableDir -Recurse -Force
-    Copy-Item (Join-Path $RepoRoot "extension\*") $PortableExtensionDir -Recurse -Force
     Copy-Item (Join-Path $PayloadDir "components.json") (Join-Path $OutputDir "components-windows-x64.json")
     Compress-Archive -Path (Join-Path $PortableDir "*") `
         -DestinationPath (Join-Path $OutputDir "vless-eevee.windows.x64.portable.zip") -Force

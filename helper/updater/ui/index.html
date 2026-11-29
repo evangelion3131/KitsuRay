@@ -65,11 +65,14 @@
     <header>
       <div>
         <h1>Менеджер обновлений</h1>
-        <p>vless-eevee · Worker, ядра, geo-файлы и распакованное расширение</p>
+        <p>vless-eevee · Worker, ядра и geo-файлы</p>
       </div>
     </header>
 
     <div id="release-source" class="notice" hidden></div>
+    <p class="muted">Расширение обновляется автоматически через
+      <a href="https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff" target="_blank" rel="noopener noreferrer">Chrome Web Store</a>.
+    </p>
 
     <section class="panel" aria-labelledby="components-title">
       <h2 id="components-title">Компоненты</h2>
@@ -92,19 +95,6 @@
       <pre id="log" aria-label="Журнал обновления"></pre>
     </section>
 
-    <section class="panel" aria-labelledby="extension-title">
-      <h2 id="extension-title">Папка расширения</h2>
-      <p>Укажите ту же распакованную папку, которая загружена в браузере.</p>
-      <div class="path-row">
-        <input id="extension-dir" type="text" autocomplete="off" placeholder="Папка не выбрана">
-        <button id="browse" class="secondary">Обзор</button>
-      </div>
-      <p id="extension-access" class="muted"></p>
-      <div id="reload" class="notice" hidden>
-        Расширение обновлено. Перезагрузите его на <strong>chrome://extensions</strong>.
-      </div>
-    </section>
-
     <section class="panel" id="release-notes-panel" hidden>
       <h2>Заметки к релизу</h2>
       <p id="notes"></p>
@@ -115,8 +105,7 @@
     const token = new URLSearchParams(location.search).get("t") || "";
     const names = [
       ["helper", "Worker"], ["xray", "Xray"], ["sing-box", "sing-box"],
-      ["mihomo", "Mihomo"], ["geoip", "geoip.dat"], ["geosite", "geosite.dat"],
-      ["extension", "Расширение"]
+      ["mihomo", "Mihomo"], ["geoip", "geoip.dat"], ["geosite", "geosite.dat"]
     ];
     const installed = {};
     const knownErrors = [
@@ -155,7 +144,7 @@
     const statusText = (status) => ({
       up_to_date: "Актуально", update_available: "Доступно обновление",
       updated: "Обновлено", permission_denied: "Нет прав на запись",
-      extension_dir_not_set: "Папка не задана", failed: "Ошибка", unknown: "Неизвестно"
+      failed: "Ошибка", unknown: "Неизвестно"
     }[status] || status || "Не проверено");
     const setMessage = (text, isError = false) => {
       $("message").textContent = text;
@@ -181,16 +170,14 @@
       "sing-box": (versions.cores || {})["sing-box"] || "",
       mihomo: (versions.cores || {}).mihomo || "",
       geoip: (versions.geo || {}).geoip || "",
-      geosite: (versions.geo || {}).geosite || "",
-      extension: versions.extension || ""
+      geosite: (versions.geo || {}).geosite || ""
     });
     const renderRows = (components = {}, latest = {}) => {
       const latestVersions = versionMap(latest);
       $("components").replaceChildren();
       names.forEach(([key, label]) => {
         const row = document.createElement("tr");
-        const state = components[key] || (key === "extension" && !$("extension-dir").value
-          ? { status: "extension_dir_not_set" } : {});
+        const state = components[key] || {};
         const coreGroup = components.cores || {};
         const coreDetails = coreGroup.details || {};
         const groupFailure = ["permission_denied", "failed", "updated"].includes(coreGroup.status);
@@ -236,9 +223,8 @@
       }
     };
     const loadStatus = async () => {
-      const [status, settings] = await Promise.all([api("/api/status"), api("/api/settings")]);
+      const status = await api("/api/status");
       Object.assign(installed, status.installed || {});
-      $("extension-dir").value = settings.extension_dir || status.extension_dir || "";
       showReleaseSource(status.release_source || "");
       if (status.release_source) log(`release_source=${status.release_source}`);
       const initialStatuses = {};
@@ -251,10 +237,6 @@
         .every((key) => status.writable && status.writable[key]);
       $("install-path").textContent = `Папка установки: ${status.directory || "—"} · ${appWritable ? "запись доступна" : "нет прав на запись"}`;
       $("install-permission-notice").hidden = appWritable;
-      const extensionWritable = status.writable && status.writable.extension;
-      $("extension-access").textContent = status.extension_dir_set
-        ? `Запись ${extensionWritable ? "доступна" : "недоступна"}`
-        : "Папка расширения не выбрана.";
       const denied = Object.entries(status.writable || {}).filter(([, writable]) => !writable);
       if (denied.length) log("Нет прав на запись: " + denied.map(([key]) => key).join(", "));
       setMessage("Нажмите «Проверить», чтобы найти обновления.");
@@ -279,8 +261,6 @@
       $("progress").classList.toggle("running", running);
       $("apply").disabled = running || !updateAvailable;
       $("check").disabled = running;
-      $("browse").disabled = running;
-      $("extension-dir").disabled = running;
     };
     const applyUpdates = async () => {
       if (!updateAvailable || operationRunning) return;
@@ -302,7 +282,6 @@
         updateProgress(false);
         const result = data.result || {};
         showResult(result);
-        if (result.extension_reload_required) $("reload").hidden = false;
         const code = Number(data.exit_code || 0);
         if (code === 5) {
           const components = result.components || {};
@@ -318,14 +297,11 @@
               .map(([key]) => labels[key] || key);
             denied.push(...(affected.length ? affected : ["ядра и geo-файлы"]));
           }
-          if (components.extension && components.extension.status === "permission_denied") denied.push("расширение");
           setMessage(denied.length
             ? `Нет прав на запись для компонентов: ${denied.join(", ")}. Проверьте доступ к соответствующей папке.`
             : "Нет прав на запись в папку установки. Другие доступные компоненты обработаны отдельно.", true);
         } else if (code !== 0 && code !== 1) {
           setMessage(friendlyError(result.error || `Обновление завершилось с кодом ${code}.`), true);
-        } else if (result.extension_reload_required) {
-          setMessage("Обновление завершено. Перезагрузите расширение в chrome://extensions.");
         }
         log(code === 0 || code === 1 ? "Обновление завершено." : `Обновление завершилось с кодом ${code}.`);
       } else if (name === "log_error") {
@@ -373,34 +349,6 @@
     };
     $("check").addEventListener("click", checkUpdates);
     $("apply").addEventListener("click", applyUpdates);
-    $("browse").addEventListener("click", async () => {
-      try {
-        const selected = await api("/api/pick-folder", "POST", {});
-        if (selected.extension_dir) {
-          $("extension-dir").value = selected.extension_dir;
-          const saved = await api("/api/settings", "POST", selected);
-          $("extension-dir").value = saved.extension_dir || "";
-          await loadStatus();
-          await checkUpdates();
-          log("Папка расширения сохранена.");
-        }
-      } catch (error) {
-        setMessage(friendlyError(error.message), true);
-        log(error.message);
-      }
-    });
-    $("extension-dir").addEventListener("change", async () => {
-      try {
-        const settings = await api("/api/settings", "POST", { extension_dir: $("extension-dir").value });
-        $("extension-dir").value = settings.extension_dir || "";
-        await loadStatus();
-        await checkUpdates();
-        log("Папка расширения сохранена.");
-      } catch (error) {
-        setMessage(friendlyError(error.message), true);
-        log(error.message);
-      }
-    });
     readEvents();
     loadStatus().catch((error) => {
       setMessage(friendlyError(error.message), true);

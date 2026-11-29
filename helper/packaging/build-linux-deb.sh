@@ -4,9 +4,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ARCH="${1:-}"
-EXTENSION_ID="pflnlemikfjdffpkadjjemologkalkcl"
 HOST_NAME="com.vless.eevee.helper"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
+ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
+EXTENSION_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+LEGACY_EXTENSION_ID="$(sed -n 's/^#define LegacyExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+if [ -z "$EXTENSION_ID" ] || [ -z "$LEGACY_EXTENSION_ID" ]; then
+  echo "Could not read extension IDs from $ID_DEFINITIONS" >&2
+  exit 1
+fi
+OUTPUT_DIR="${2:-$REPO_ROOT/dist}"
 
 case "$ARCH" in
   amd64)
@@ -56,7 +63,7 @@ curl --fail --location --retry 3 \
   --output "$TMP_DIR/xray.zip"
 unzip -j -o "$TMP_DIR/xray.zip" xray geoip.dat geosite.dat -d "$APP_DIR"
 python3 "$SCRIPT_DIR/download-cores.py" linux "$GOARCH" "$APP_DIR" \
-  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
+  --helper-version "$VERSION" --xray-version "$XRAY_VERSION"
 chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
   "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 
@@ -111,14 +118,20 @@ for host_dir in \
   "description": "vless-eevee helper",
   "path": "/opt/vless-eevee/helper",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/", "chrome-extension://$LEGACY_EXTENSION_ID/"]
 }
 EOF
 done
 
 mkdir -p "$PACKAGE_ROOT/DEBIAN"
-cp "$SCRIPT_DIR/linux/postinst" "$PACKAGE_ROOT/DEBIAN/postinst"
-cp "$SCRIPT_DIR/linux/prerm" "$PACKAGE_ROOT/DEBIAN/prerm"
+sed \
+  -e "s/@CURRENT_EXTENSION_ID@/$EXTENSION_ID/g" \
+  -e "s/@LEGACY_EXTENSION_ID@/$LEGACY_EXTENSION_ID/g" \
+  "$SCRIPT_DIR/linux/postinst" > "$PACKAGE_ROOT/DEBIAN/postinst"
+sed \
+  -e "s/@CURRENT_EXTENSION_ID@/$EXTENSION_ID/g" \
+  -e "s/@LEGACY_EXTENSION_ID@/$LEGACY_EXTENSION_ID/g" \
+  "$SCRIPT_DIR/linux/prerm" > "$PACKAGE_ROOT/DEBIAN/prerm"
 chmod 755 "$PACKAGE_ROOT/DEBIAN/postinst" "$PACKAGE_ROOT/DEBIAN/prerm"
 cat > "$PACKAGE_ROOT/DEBIAN/control" << EOF
 Package: vless-eevee
@@ -137,14 +150,13 @@ chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
   "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo" \
   "$PACKAGE_ROOT/DEBIAN/postinst" "$PACKAGE_ROOT/DEBIAN/prerm"
 
-mkdir -p "$REPO_ROOT/dist"
-OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.linux.${ARCH}.deb"
+mkdir -p "$OUTPUT_DIR"
+OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.linux.${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PACKAGE_ROOT" "$OUTPUT"
 
 PORTABLE_DIR="$TMP_DIR/portable"
-mkdir -p "$PORTABLE_DIR/extension"
+mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
-cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
-cp "$APP_DIR/components.json" "$REPO_ROOT/dist/components-linux-${ARCH}.json"
-tar -C "$PORTABLE_DIR" -czf "$REPO_ROOT/dist/vless-eevee.linux.${ARCH}.portable.tar.gz" .
+cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-linux-${ARCH}.json"
+tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/vless-eevee.linux.${ARCH}.portable.tar.gz" .
 echo "Created $OUTPUT"

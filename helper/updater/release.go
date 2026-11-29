@@ -99,10 +99,6 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, goos, goarch, 
 	if err := validateComponents(manifest.Components); err != nil {
 		return result, err
 	}
-	extensionVersion, err := normalizeReleaseVersion(manifest.Components.Extension)
-	if err != nil || extensionVersion != manifestVersion {
-		return result, fmt.Errorf("release extension version and manifest version differ")
-	}
 	archiveName, err := portableArchiveName(goos, goarch)
 	if err != nil {
 		return result, err
@@ -159,10 +155,6 @@ func fetchReleaseFromSource(ctx context.Context, client *http.Client, goos, goar
 	if err := validateComponents(manifest.Components); err != nil {
 		return result, err
 	}
-	extensionVersion, err := normalizeReleaseVersion(manifest.Components.Extension)
-	if err != nil || extensionVersion != manifestVersion {
-		return result, fmt.Errorf("release extension version and manifest version differ")
-	}
 	archiveName, err := portableArchiveName(goos, goarch)
 	if err != nil {
 		return result, err
@@ -170,7 +162,7 @@ func fetchReleaseFromSource(ctx context.Context, client *http.Client, goos, goar
 	if _, ok := checksums[archiveName]; !ok {
 		return result, fmt.Errorf("checksums.txt has no entry for %s", archiveName)
 	}
-	result.Release = githubRelease{TagName: manifest.Version}
+	result.Release = githubRelease{TagName: manifestVersion}
 	result.Manifest = manifest
 	result.Checksums = checksums
 	result.Archive = releaseItem{Name: archiveName, BrowserDownloadURL: sourceAssetURL(base, archiveName)}
@@ -358,14 +350,11 @@ func verifyChecksum(name string, data []byte, checksums map[string]string) error
 }
 
 func validateComponents(components ComponentVersions) error {
-	if components.Helper == "" || components.Extension == "" {
-		return fmt.Errorf("release manifest must include helper and extension versions")
+	if components.Helper == "" {
+		return fmt.Errorf("release manifest must include a helper version")
 	}
 	if _, err := normalizeReleaseVersion(components.Helper); err != nil {
 		return fmt.Errorf("invalid helper version: %w", err)
-	}
-	if _, err := normalizeReleaseVersion(components.Extension); err != nil {
-		return fmt.Errorf("invalid extension version: %w", err)
 	}
 	for _, name := range []string{"xray", "sing-box", "mihomo"} {
 		version, ok := components.Cores[name]

@@ -100,27 +100,38 @@ jobs:
             target="dist/vless-eevee.${TAG}.windows.x64.msi"
             if [ "$package" != "$target" ]; then mv "$package" "$target"; fi
           done
-          (cd extension && zip -r "../dist/vless-eevee.extension.zip" .)
           python3 - <<'PY'
           import json
+          import zipfile
           import os
           import re
           from pathlib import Path
 
+          with zipfile.ZipFile("dist/vless-eevee.extension.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(Path("extension").rglob("*")):
+                  if not path.is_file():
+                      continue
+                  relative = path.relative_to("extension").as_posix()
+                  if relative == "manifest.json":
+                      manifest = json.loads(path.read_text())
+                      manifest.pop("key", None)
+                      archive.writestr(relative, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+                  else:
+                      archive.write(path, relative)
+
           tag = os.environ["TAG"]
-          version = json.loads(Path("extension/manifest.json").read_text())["version"]
-          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-              raise SystemExit(f"invalid release tag: {tag}")
-          if tag != f"v{version}":
-              raise SystemExit(f"release tag {tag} does not match extension version {version}")
           component_files = sorted(Path("dist").glob("components-*.json"))
           if not component_files:
               raise SystemExit("portable builds did not provide components.json")
           components = json.loads(component_files[0].read_text())
-          components["extension"] = version
+          components.pop("extension", None)
+          version = components["helper"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+              raise SystemExit(f"invalid release tag: {tag}")
+          if tag != f"v{version}":
+              raise SystemExit(f"release tag {tag} does not match helper version {version}")
           for path in component_files[1:]:
               other = json.loads(path.read_text())
-              other["extension"] = version
               if other != components:
                   raise SystemExit(f"component versions differ in {path.name}")
           Path("dist/manifest.json").write_text(json.dumps({
@@ -158,20 +169,19 @@ jobs:
 
           ### Что нового
 
-          **Менеджер обновлений.** Теперь обновлять Worker, ядра и расширение можно
+          **Менеджер обновлений.** Worker, ядра и geo-файлы можно обновлять
           из отдельного окна, без ручного скачивания и переустановки.
+          **Добавлена поддержка Chrome Web Store:** расширение можно установить
+          из магазина, а обновления доставляются браузером.
 
           - Пункт «Менеджер обновлений» в меню трея открывает окно приложения
-            с версиями компонентов (Worker, Xray, sing-box, Mihomo, geoip.dat,
-            geosite.dat, расширение): установленная, доступная и статус.
+            с установленной и доступной версиями Worker, Xray, sing-box, Mihomo,
+            geoip.dat и geosite.dat.
           - Кнопки «Проверить» и «Обновить», прогресс и журнал установки.
-          - Папка распакованного расширения задаётся в том же окне («Обзор»).
           - Перед заменой файлов проверяется SHA-256 из релиза, при ошибке
             установка откатывается, файлы остаются прежними.
-          - Компоненты обновляются независимо: если нет прав на запись в папку
-            Worker, расширение всё равно обновится.
-          - После обновления расширения его нужно перезагрузить вручную
-            в `chrome://extensions`.
+          - Расширение обновляется автоматически через Chrome Web Store:
+            https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff
 
           **Меню трея упрощено:** «Менеджер обновлений», «О программе», «Выход».
 
@@ -184,12 +194,10 @@ jobs:
             ручная установка: `~/.local/share/vless-eevee`, `%LOCALAPPDATA%\\vless-eevee`).
             Версии из пакетов (`.deb`, `.msi`, `.pkg`) лежат в системных папках,
             и менеджер не повышает права: Worker и ядра там не обновятся, для них
-            нужно ставить новый пакет. Расширение, если оно лежит в пользовательской
-            папке, обновляется в любом случае.
+            нужно ставить новый пакет. Расширение обновляется отдельно через Chrome Web Store.
           - Чтобы пользоваться менеджером, нужно один раз поставить эту версию вручную.
             Прежние версии обновляться через него не умеют.
-          - Расширение распространяется распакованным (ZIP), как и раньше.
-            Сборка CRX больше не используется.
+          - Расширение устанавливается из Chrome Web Store и обновляется браузером.
 
           ### Файлы релиза
 
@@ -200,20 +208,17 @@ jobs:
           | `vless-eevee.v{version}.macos.x64.pkg`, `vless-eevee.v{version}.macos.arm64.pkg` | Установка в систему, macOS |
           | `vless-eevee.linux.<amd64-or-arm64>.portable.tar.gz` | Portable-версия Linux, поддерживает обновление из менеджера |
           | `vless-eevee.windows.x64.portable.zip` | Portable-версия Windows, поддерживает обновление из менеджера |
-          | `vless-eevee.extension.zip` | Расширение для браузера |
+          | `vless-eevee.extension.zip` | Пакет для публикации новых версий в Chrome Web Store |
           | `checksums.txt`, `manifest.json` | Служебные файлы, по ним работает менеджер обновлений, не удалять |
 
           ### Установка расширения
 
-          1. Распакуйте `vless-eevee.extension.zip` в постоянную папку.
-          2. Откройте `chrome://extensions`, включите режим разработчика и нажмите
-             «Загрузить распакованное расширение».
-          3. Эту же папку укажите в менеджере обновлений, чтобы расширение
-             обновлялось вместе с остальным.
+          Установите расширение из [Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff).
+          `vless-eevee.extension.zip` — пакет для публикации новых версий в Chrome Web Store.
 
           ### Версии компонентов
 
-          Worker: {components["helper"]} · Расширение: {components["extension"]} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
+          Worker: {components["helper"]} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
           · Mihomo: {cores["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
           """)
           PY

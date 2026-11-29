@@ -14,9 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,11 +43,9 @@ type uiStatus struct {
 	DataDirectory   string            `json:"data_directory"`
 	ConfigDirectory string            `json:"config_directory"`
 	ReleaseSource   string            `json:"release_source,omitempty"`
-	ExtensionDir    string            `json:"extension_dir"`
 	Installed       map[string]string `json:"installed"`
 	Writable        map[string]bool   `json:"writable"`
 	Errors          map[string]string `json:"errors,omitempty"`
-	ExtensionDirSet bool              `json:"extension_dir_set"`
 }
 
 type uiUpdateResult struct {
@@ -121,7 +117,6 @@ type uiApplication struct {
 	token            string
 	heartbeatTimeout time.Duration
 	monitorInterval  time.Duration
-	picker           func() (string, error)
 	runner           func(context.Context, operationOptions) (UpdateResult, int, error)
 	events           *uiEventHub
 	mu               sync.Mutex
@@ -137,7 +132,6 @@ func newUIApplication(options operationOptions, host, token string) *uiApplicati
 		token:            token,
 		heartbeatTimeout: uiHeartbeatTimeout,
 		monitorInterval:  5 * time.Second,
-		picker:           chooseExtensionDirectory,
 		runner:           runOperation,
 		events:           newUIEventHub(),
 		lastHeartbeat:    time.Now(),
@@ -148,7 +142,7 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	flags := flag.NewFlagSet("vless-eevee-updater ui", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
-	extensionDir := flags.String("extension-dir", "", "unpacked Chrome extension directory")
+	extensionDir := flags.String("extension-dir", "", "deprecated; ignored (the browser updates the extension)")
 	releaseURL := flags.String("release-url", "", "base URL for release files (HTTPS or loopback HTTP)")
 	dataDir := flags.String("data-dir", "", "worker data directory used when restarting it")
 	configDir := flags.String("config-dir", "", "updater settings, log, and lock directory")
@@ -202,7 +196,6 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 		Directory:       resolvedDirectory,
 		DataDirectory:   resolvedDataDir,
 		ConfigDirectory: resolvedConfigDir,
-		ExtensionDir:    *extensionDir,
 		ReleaseURL:      resolvedReleaseURL,
 		Mode:            "check",
 	}
@@ -255,6 +248,9 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	defer removeUIInstanceLock(lockPath, record)
 
 	application := newUIApplication(options, host, token)
+	if *extensionDir != "" {
+		application.appendLog("WARNING: --extension-dir is ignored; the extension updates automatically through Chrome Web Store")
+	}
 	server := &http.Server{
 		Handler:           application,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -473,15 +469,6 @@ func (application *uiApplication) ServeHTTP(writer http.ResponseWriter, request 
 			return
 		}
 		application.handleStatus(writer)
-	case "/api/settings":
-		switch request.Method {
-		case http.MethodGet:
-			application.handleGetSettings(writer)
-		case http.MethodPost:
-			application.handlePostSettings(writer, request)
-		default:
-			methodNotAllowed(writer)
-		}
 	case "/api/heartbeat":
 		if request.Method != http.MethodPost {
 			methodNotAllowed(writer)
@@ -509,12 +496,6 @@ func (application *uiApplication) ServeHTTP(writer http.ResponseWriter, request 
 			return
 		}
 		application.handleEvents(writer, request)
-	case "/api/pick-folder":
-		if request.Method != http.MethodPost {
-			methodNotAllowed(writer)
-			return
-		}
-		application.handlePickFolder(writer)
 	default:
 		http.NotFound(writer, request)
 	}
@@ -574,25 +555,13 @@ func (application *uiApplication) handleStatus(writer http.ResponseWriter) {
 	if versions.Geo == nil {
 		versions.Geo = map[string]string{}
 	}
-	extensionDir, err := application.extensionDirectory()
-	if err != nil {
-		writeAPIError(writer, http.StatusInternalServerError, err)
-		return
-	}
-	if extensionDir != "" {
-		versions.Extension, err = readExtensionVersion(extensionDir)
-	}
-	if err != nil {
-		componentErrors["extension"] = err.Error()
-	}
 	installed := map[string]string{
-		"helper":    versions.Helper,
-		"xray":      versions.Cores["xray"],
-		"sing-box":  versions.Cores["sing-box"],
-		"mihomo":    versions.Cores["mihomo"],
-		"geoip":     versions.Geo["geoip"],
-		"geosite":   versions.Geo["geosite"],
-		"extension": versions.Extension,
+		"helper":   versions.Helper,
+		"xray":     versions.Cores["xray"],
+		"sing-box": versions.Cores["sing-box"],
+		"mihomo":   versions.Cores["mihomo"],
+		"geoip":    versions.Geo["geoip"],
+		"geosite":  versions.Geo["geosite"],
 	}
 	writable := make(map[string]bool)
 	for _, name := range []string{"helper", "xray", "sing-box", "mihomo", "geoip", "geosite"} {
@@ -604,99 +573,15 @@ func (application *uiApplication) handleStatus(writer http.ResponseWriter) {
 	}
 	writable["data"] = directoryWritable(dataDirectory) == nil
 	writable["config"] = directoryWritable(application.options.ConfigDirectory) == nil
-	if extensionDir != "" {
-		writable["extension"] = directoryWritable(extensionDir) == nil
-	}
 	writeJSONResponse(writer, http.StatusOK, uiStatus{
 		Directory:       directory,
 		DataDirectory:   dataDirectory,
 		ConfigDirectory: application.options.ConfigDirectory,
 		ReleaseSource:   application.options.ReleaseURL,
-		ExtensionDir:    extensionDir,
 		Installed:       installed,
 		Writable:        writable,
 		Errors:          componentErrors,
-		ExtensionDirSet: extensionDir != "",
 	})
-}
-
-func (application *uiApplication) extensionDirectory() (string, error) {
-	application.mu.Lock()
-	explicit := application.options.ExtensionDir
-	application.mu.Unlock()
-	config, err := loadUpdaterConfig(application.options.ConfigDirectory)
-	if err != nil {
-		return "", err
-	}
-	return replacementTarget("", explicit, config), nil
-}
-
-func (application *uiApplication) handleGetSettings(writer http.ResponseWriter) {
-	directory, err := application.extensionDirectory()
-	if err != nil {
-		writeAPIError(writer, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSONResponse(writer, http.StatusOK, UpdaterConfig{ExtensionDir: directory})
-}
-
-func (application *uiApplication) handlePostSettings(writer http.ResponseWriter, request *http.Request) {
-	if !application.beginOperation(false) {
-		writeAPIError(writer, http.StatusConflict, errors.New("an updater operation is already running"))
-		return
-	}
-	defer application.endOperation()
-	request.Body = http.MaxBytesReader(writer, request.Body, 64<<10)
-	var settings UpdaterConfig
-	if err := json.NewDecoder(request.Body).Decode(&settings); err != nil {
-		writeAPIError(writer, http.StatusBadRequest, fmt.Errorf("decode settings: %w", err))
-		return
-	}
-	directory, err := validateExtensionDirectory(settings.ExtensionDir)
-	if err != nil {
-		writeAPIError(writer, http.StatusBadRequest, err)
-		return
-	}
-	config, err := loadUpdaterConfig(application.options.ConfigDirectory)
-	if err != nil {
-		writeAPIError(writer, http.StatusInternalServerError, err)
-		return
-	}
-	config.ExtensionDir = directory
-	if err := os.MkdirAll(application.options.ConfigDirectory, 0700); err != nil {
-		writeAPIError(writer, http.StatusInternalServerError, err)
-		return
-	}
-	if err := writeJSONAtomic(application.options.ConfigDirectory, "updater.json", config); err != nil {
-		writeAPIError(writer, classifyFilesystemError(err), err)
-		return
-	}
-	application.mu.Lock()
-	application.options.ExtensionDir = ""
-	application.mu.Unlock()
-	writeJSONResponse(writer, http.StatusOK, UpdaterConfig{ExtensionDir: directory})
-}
-
-func validateExtensionDirectory(directory string) (string, error) {
-	directory = strings.TrimSpace(directory)
-	if directory == "" {
-		return "", nil
-	}
-	absolute, err := filepath.Abs(directory)
-	if err != nil {
-		return "", fmt.Errorf("resolve extension directory: %w", err)
-	}
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return "", fmt.Errorf("inspect extension directory: %w", err)
-	}
-	if !info.IsDir() {
-		return "", errors.New("extension path is not a directory")
-	}
-	if _, err := readExtensionVersion(absolute); err != nil {
-		return "", fmt.Errorf("extension directory must contain a valid manifest.json: %w", err)
-	}
-	return absolute, nil
 }
 
 func (application *uiApplication) operationOptions(mode string) operationOptions {
@@ -859,49 +744,4 @@ func (application *uiApplication) handleEvents(writer http.ResponseWriter, reque
 func writeSSEEvent(writer io.Writer, event uiEvent) bool {
 	_, err := fmt.Fprintf(writer, "id: %d\nevent: %s\ndata: %s\n\n", event.ID, event.Name, event.Data)
 	return err == nil
-}
-
-func (application *uiApplication) handlePickFolder(writer http.ResponseWriter) {
-	directory, err := application.picker()
-	if err != nil {
-		writeAPIError(writer, http.StatusInternalServerError, err)
-		return
-	}
-	if directory == "" {
-		writeJSONResponse(writer, http.StatusOK, UpdaterConfig{})
-		return
-	}
-	absolute, err := validateExtensionDirectory(directory)
-	if err != nil {
-		writeAPIError(writer, http.StatusBadRequest, err)
-		return
-	}
-	writeJSONResponse(writer, http.StatusOK, UpdaterConfig{ExtensionDir: absolute})
-}
-
-func chooseExtensionDirectory() (string, error) {
-	var command *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		script := `Add-Type -AssemblyName System.Windows.Forms; $dialog = New-Object System.Windows.Forms.FolderBrowserDialog; if ($dialog.ShowDialog() -eq "OK") { [Console]::Write($dialog.SelectedPath) }`
-		command = exec.Command("powershell.exe", "-NoProfile", "-STA", "-Command", script)
-	case "darwin":
-		command = exec.Command("osascript", "-e", `POSIX path of (choose folder with prompt "Выберите папку распакованного расширения")`)
-	default:
-		if zenity, err := exec.LookPath("zenity"); err == nil {
-			command = exec.Command(zenity, "--file-selection", "--directory", "--title=Папка распакованного расширения")
-		} else if kdialog, err := exec.LookPath("kdialog"); err == nil {
-			command = exec.Command(kdialog, "--getexistingdirectory", ".", "--title", "Папка распакованного расширения")
-		} else {
-			return "", errors.New("для выбора папки в Linux требуется zenity или kdialog")
-		}
-	}
-	output, err := command.Output()
-	if err != nil {
-		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
-			return "", nil
-		}
-		return "", fmt.Errorf("choose extension directory: %w", err)
-	}
-	return strings.TrimSpace(string(output)), nil
 }

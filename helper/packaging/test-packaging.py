@@ -2,17 +2,43 @@
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tarfile
+import tempfile
+import hashlib
+import io
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-EXTENSION_ID = "pflnlemikfjdffpkadjjemologkalkcl"
 HOST_NAME = "com.vless.eevee.helper"
+ID_SOURCE = ROOT / "helper/extension-ids.issinc"
+ID_TEXT = ID_SOURCE.read_text()
+CURRENT_ID_MATCH = re.search(r'^#define CurrentExtensionId "([a-z]+)"$', ID_TEXT, re.MULTILINE)
+LEGACY_ID_MATCH = re.search(r'^#define LegacyExtensionId "([a-z]+)"$', ID_TEXT, re.MULTILINE)
+if not CURRENT_ID_MATCH or not LEGACY_ID_MATCH:
+    raise SystemExit("FAIL: canonical extension IDs are missing")
+CURRENT_EXTENSION_ID = CURRENT_ID_MATCH.group(1)
+LEGACY_EXTENSION_ID = LEGACY_ID_MATCH.group(1)
+EXPECTED_EXTENSION_IDS = {
+    "mdilffmfflbgpfoblgbgldgjhimldeff",
+    LEGACY_EXTENSION_ID,
+}
+if CURRENT_EXTENSION_ID != "mdilffmfflbgpfoblgbgldgjhimldeff" or \
+        len(EXPECTED_EXTENSION_IDS) != 2 or CURRENT_EXTENSION_ID == LEGACY_EXTENSION_ID:
+    raise SystemExit("FAIL: canonical extension IDs are not set to the current and migration IDs")
 
 
 def fail(message):
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+def check_origin_references(path, expected):
+    source = path.read_text()
+    origins = re.findall(r'chrome-extension://([^/\"\\]+)', source)
+    if origins != expected:
+        fail(f"{path.relative_to(ROOT)} must contain only the current and migration origins")
 
 
 manifest = json.loads((ROOT / "extension/manifest.json").read_text())
@@ -24,6 +50,8 @@ if "update_url" in manifest:
     fail("extension must not use CRX-based browser updates")
 if "privacy" not in manifest["permissions"]:
     fail("extension is missing the Chrome privacy permission")
+if set(manifest.get("host_permissions", [])) != {"https://api.ipify.org/*"}:
+    fail("extension must request only the IP-check API host permission")
 
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
@@ -46,15 +74,32 @@ for path in scripts:
         fail(f"missing packaging script: {path}")
 
 linux_text = scripts[0].read_text()
-if EXTENSION_ID not in linux_text or HOST_NAME not in linux_text:
+check_origin_references(ROOT / "helper/install/install-linux.sh", ["$EXT_ID", "$LEGACY_EXT_ID"])
+check_origin_references(ROOT / "helper/install/install-macos.sh", ["$EXT_ID", "$LEGACY_EXT_ID"])
+check_origin_references(ROOT / "helper/install/install-windows.ps1", ["$ExtensionId", "$LegacyExtensionId"])
+check_origin_references(ROOT / "helper/install/vless-eevee.iss", ["{#CurrentExtensionId}", "{#LegacyExtensionId}"])
+check_origin_references(scripts[0], ["$EXTENSION_ID", "$LEGACY_EXTENSION_ID"])
+check_origin_references(scripts[1], [
+    "__CURRENT_EXTENSION_ID__", "__LEGACY_EXTENSION_ID__",
+    "$EXTENSION_ID", "$LEGACY_EXTENSION_ID",
+])
+check_origin_references(scripts[2], ["$ExtensionId", "$LegacyExtensionId"])
+check_origin_references(ROOT / "helper/packaging/linux/postinst", [
+    "@CURRENT_EXTENSION_ID@", "@LEGACY_EXTENSION_ID@",
+])
+if HOST_NAME not in linux_text:
     fail("Linux package is missing stable native messaging identifiers")
+if "allowed_origins" not in linux_text or "$EXTENSION_ID/" not in linux_text or "$LEGACY_EXTENSION_ID/" not in linux_text:
+    fail("Linux package must allow only current and migration extension origins")
 if "/opt/vless-eevee/helper" not in linux_text:
     fail("Linux package has wrong helper path")
 if 'cd "$REPO_ROOT/helper"\n  # Use libc/NSS DNS resolution' not in linux_text or \
         'CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" go build' not in linux_text:
     fail("Linux helper must use the system DNS resolver")
-if 'OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.linux.${ARCH}.deb"' not in linux_text:
+if 'OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.linux.${ARCH}.deb"' not in linux_text:
     fail("Linux package output must include its version and architecture")
+if 'OUTPUT_DIR="${2:-$REPO_ROOT/dist}"' not in linux_text:
+    fail("Linux package must support an isolated output directory")
 if ".crx" in linux_text.lower():
     fail("Linux package must not build or bundle a CRX")
 if "trayapp" not in linux_text or "vless-eevee-tray.desktop" not in linux_text:
@@ -76,8 +121,15 @@ if "external_crx" in postinst:
     fail("Linux post-install must not create CRX extension policies")
 if "remove_legacy_extension_policy" not in postinst or "/var/lib/vless-eevee/vless-eevee.crx" not in postinst:
     fail("Linux post-install must remove policies and files from older CRX installs")
+if "@CURRENT_EXTENSION_ID@" not in postinst or "@LEGACY_EXTENSION_ID@" not in postinst:
+    fail("Linux post-install extension policy cleanup must use canonical ID substitutions")
+if 'chrome-extension://@CURRENT_EXTENSION_ID@/' not in postinst or \
+        'chrome-extension://@LEGACY_EXTENSION_ID@/' not in postinst:
+    fail("Linux Brave Native Messaging manifest is missing an allowed extension origin")
 if "disable --now vless-eevee-worker.service" not in prerm:
     fail("Linux removal does not stop Worker")
+if "@CURRENT_EXTENSION_ID@" not in prerm or "@LEGACY_EXTENSION_ID@" not in prerm:
+    fail("Linux removal must clean extension policy files using canonical IDs")
 
 wix = ROOT / "helper/packaging/windows/vless-eevee.wxs"
 try:
@@ -106,14 +158,27 @@ if "iconutil -c icns" not in mac_text or "CFBundleIconFile" not in mac_text:
     fail("macOS app bundle must include its ICNS application icon")
 if "trayapp" not in mac_text or "LaunchAgents" not in mac_text or "com.vless.eevee.tray.plist" not in mac_text:
     fail("macOS package is missing the tray app")
-if 'OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
+if 'OUTPUT="$OUTPUT_DIR/v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' in mac_text:
+    fail("macOS package output path is malformed")
+if 'OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
     fail("macOS package output must include its version and architecture")
+if "mkdir -p \"$PORTABLE_DIR\"" not in mac_text or "$PORTABLE_DIR/extension" in mac_text:
+    fail("macOS portable archive must not contain the browser extension")
+if 'chrome-extension://$EXTENSION_ID/' not in mac_text or \
+        'chrome-extension://$LEGACY_EXTENSION_ID/' not in mac_text or \
+        '__CURRENT_EXTENSION_ID__' not in mac_text or '__LEGACY_EXTENSION_ID__' not in mac_text:
+    fail("macOS package must allow both canonical extension origins")
 
 windows_text = scripts[2].read_text()
 if '$OutputPath = Join-Path $OutputDir "vless-eevee.v$Version.windows.x64.msi"' not in windows_text:
     fail("Windows package output must include its version and architecture")
+if "PortableExtensionDir" in windows_text or 'extension\\*' in windows_text:
+    fail("Windows portable archive must not contain the browser extension")
 if ".crx" in windows_text.lower():
     fail("Windows package must not build or bundle a CRX")
+if 'chrome-extension://$ExtensionId/' not in windows_text or \
+        'chrome-extension://$LegacyExtensionId/' not in windows_text:
+    fail("Windows package must allow both canonical extension origins")
 downloader = ROOT / "helper/packaging/download-cores.py"
 if not downloader.is_file():
     fail("package builds are missing the proxy-core downloader")
@@ -129,6 +194,35 @@ if "codesign --force --sign - \"$APP_DIR/sing-box\"" not in mac_text or \
 mac_manual_text = (ROOT / "helper/install/install-macos.sh").read_text()
 if 'for binary in helper vless-eevee-updater xray sing-box mihomo' not in mac_manual_text:
     fail("macOS manual install must sign all installed proxy binaries")
+if 'chrome-extension://$EXT_ID/' not in mac_manual_text or \
+        'chrome-extension://$LEGACY_EXT_ID/' not in mac_manual_text:
+    fail("macOS manual install must allow both extension origins")
+linux_manual_text = (ROOT / "helper/install/install-linux.sh").read_text()
+if 'chrome-extension://$EXT_ID/' not in linux_manual_text or \
+        'chrome-extension://$LEGACY_EXT_ID/' not in linux_manual_text:
+    fail("Linux manual install must allow both extension origins")
+windows_manual_text = (ROOT / "helper/install/install-windows.ps1").read_text()
+if 'chrome-extension://$ExtensionId/' not in windows_manual_text or \
+        'chrome-extension://$LegacyExtensionId/' not in windows_manual_text:
+    fail("Windows manual install must allow both extension origins")
+inno_text = (ROOT / "helper/install/vless-eevee.iss").read_text()
+if '#include "extension-ids.issinc"' not in inno_text or \
+        'chrome-extension://{#CurrentExtensionId}/' not in inno_text or \
+        'chrome-extension://{#LegacyExtensionId}/' not in inno_text:
+    fail("Inno Setup must use the canonical IDs for both allowed origins")
+for path in (
+    ROOT / "helper/install/install-linux.sh",
+    ROOT / "helper/install/install-macos.sh",
+    ROOT / "helper/install/install-windows.ps1",
+    ROOT / "helper/install/vless-eevee.iss",
+    *scripts,
+    ROOT / "helper/packaging/linux/postinst",
+    ROOT / "helper/packaging/linux/prerm",
+):
+    if path != ID_SOURCE and LEGACY_EXTENSION_ID in path.read_text():
+        fail(f"legacy extension ID must only be defined in {ID_SOURCE.relative_to(ROOT)}: {path.relative_to(ROOT)}")
+if "remove after migration is complete" not in ID_TEXT:
+    fail("legacy extension ID must be marked for removal after migration")
 
 updater_module = ROOT / "helper/updater/go.mod"
 if not updater_module.is_file():
@@ -166,10 +260,14 @@ if (ROOT / "helper/packaging/build-extension-crx.sh").exists():
     fail("obsolete CRX packaging script must be removed")
 
 readme = (ROOT / "README.md").read_text()
-if "На **Linux**, **Windows** и **macOS** расширение устанавливается из ZIP:" not in readme:
-    fail("README must document unpacked extension installation for Linux")
-if ".crx" in readme.lower():
-    fail("README must no longer describe CRX installation or updates")
+store_url = "https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff"
+if store_url not in readme or store_url not in (ROOT / "PRIVACY.md").read_text():
+    fail("README and privacy policy must link to the Chrome Web Store listing")
+if "Расширение скачивается отдельно из ZIP" in readme or \
+        "На всех платформах расширение загружается вручную из ZIP" in readme:
+    fail("README must not describe manual ZIP installation as the normal extension installation")
+if "extension/." in linux_text or "PortableExtensionDir" in windows_text or "$PORTABLE_DIR/extension" in mac_text:
+    fail("portable archives must not package the extension")
 
 tray_main = ROOT / "helper/trayapp/main.go"
 tray_dir = ROOT / "helper/trayapp"
@@ -203,14 +301,75 @@ updater_ui = ROOT / "helper/updater/ui/index.html"
 if not updater_ui.is_file():
     fail("updater UI page is missing")
 updater_ui_text = updater_ui.read_text()
-if "prefers-color-scheme" not in updater_ui_text or "chrome://extensions" not in updater_ui_text:
-    fail("updater UI is missing theme or extension reload guidance")
-if "https://" in updater_ui_text or "http://" in updater_ui_text:
-    fail("updater UI must not load external resources")
+if "prefers-color-scheme" not in updater_ui_text or store_url not in updater_ui_text:
+    fail("updater UI is missing theme or Chrome Web Store guidance")
+if "extension-dir" in updater_ui_text or "chrome://extensions" in updater_ui_text:
+    fail("updater UI still contains manual unpacked-extension update controls")
+if "https://" not in updater_ui_text or "http://" in updater_ui_text:
+    fail("updater UI must link only to the Chrome Web Store and load no remote resources")
 updater_ui_source = (ROOT / "helper/updater/ui.go").read_text()
-for endpoint in ("/api/status", "/api/check", "/api/apply", "/api/events", "/api/settings", "/api/pick-folder", "/api/heartbeat"):
+for endpoint in ("/api/status", "/api/check", "/api/apply", "/api/events", "/api/heartbeat"):
     if endpoint not in updater_ui_source:
         fail(f"updater UI API is missing {endpoint}")
+if "/api/settings" in updater_ui_source or "/api/pick-folder" in updater_ui_source:
+    fail("updater UI still exposes removed extension settings endpoints")
+updater_main = (ROOT / "helper/updater/main.go").read_text()
+if 'flags.String("extension-dir"' not in updater_main or "is ignored" not in updater_main:
+    fail("updater must accept and warn about the deprecated --extension-dir flag")
+if "components[\"extension\"]" in workflow or '\"extension\":' in workflow:
+    fail("release manifest must not contain an extension component version")
+if "vless-eevee.extension.zip" not in workflow:
+    fail("CI must continue producing the Chrome Web Store upload ZIP")
+test_release_script = ROOT / "helper/updater/scripts/make-test-release.sh"
+if not test_release_script.is_file():
+    fail("updater test-release script is missing")
+with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
+    temp = pathlib.Path(temp_dir)
+    portable = temp / "vless-eevee.linux.amd64.portable.tar.gz"
+    payloads = {
+        "helper": b"helper",
+        "components.json": json.dumps({
+            "helper": "1.0.0",
+            "extension": "obsolete",
+            "cores": {"xray": "1.0.0", "sing-box": "1.0.0", "mihomo": "1.0.0"},
+            "geo": {"geoip": "1.0.0", "geosite": "1.0.0"},
+        }).encode(),
+    }
+    with tarfile.open(portable, "w:gz") as archive:
+        for name, data in payloads.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    original_hash = hashlib.sha256(portable.read_bytes()).hexdigest()
+    output = temp / "release"
+    subprocess.run(
+        ["bash", str(test_release_script), str(portable), "9.9.9", str(output)],
+        check=True, capture_output=True, text=True,
+    )
+    release_manifest = json.loads((output / "manifest.json").read_text())
+    release_components = release_manifest["components"]
+    if "extension" in release_components or release_components["helper"] != "9.9.9":
+        fail("test release manifest must set helper version and omit the extension")
+    with tarfile.open(output / portable.name, "r:gz") as archive:
+        packed_components = json.load(archive.extractfile("components.json"))
+    if "extension" in packed_components:
+        fail("test portable archive metadata must omit the extension")
+    checksum_line = (output / "checksums.txt").read_text().splitlines()[1]
+    checksum, name = checksum_line.split(maxsplit=1)
+    if name != portable.name or checksum != hashlib.sha256((output / name).read_bytes()).hexdigest():
+        fail("test release checksums do not match the generated portable archive")
+    if hashlib.sha256(portable.read_bytes()).hexdigest() != original_hash:
+        fail("test release generation must not modify its source archive")
+    corrupt_output = temp / "corrupt-release"
+    subprocess.run(
+        ["bash", str(test_release_script), "--corrupt-hash", str(portable), "9.9.9", str(corrupt_output)],
+        check=True, capture_output=True, text=True,
+    )
+    corrupt_line = (corrupt_output / "checksums.txt").read_text().splitlines()[1]
+    corrupt_checksum, corrupt_name = corrupt_line.split(maxsplit=1)
+    if corrupt_name != portable.name or \
+            corrupt_checksum == hashlib.sha256((corrupt_output / corrupt_name).read_bytes()).hexdigest():
+        fail("--corrupt-hash must deliberately generate an invalid portable checksum")
 if "менеджер обновлений" not in readme.lower() or "выход" not in readme.lower():
     fail("README must document the tray menu and update manager")
 if "vless-eevee-updater ui --dir" not in readme:

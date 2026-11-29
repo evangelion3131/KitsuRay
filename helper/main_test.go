@@ -110,7 +110,7 @@ func TestHandleVersion(t *testing.T) {
 	t.Cleanup(func() { appVersion = old })
 
 	got := handle(request{ID: 7, Cmd: "version"})
-	if !got.OK || got.ID != 7 || got.Version != "1.2.3" {
+	if !got.OK || got.ID != 7 || got.Version != "1.2.3" || got.ProtocolVersion != 1 {
 		t.Fatalf("handle(version) = %+v", got)
 	}
 }

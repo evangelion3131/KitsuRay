@@ -4,9 +4,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ARCH="${1:-}"
-EXTENSION_ID="pflnlemikfjdffpkadjjemologkalkcl"
 HOST_NAME="com.vless.eevee.helper"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
+ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
+EXTENSION_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+LEGACY_EXTENSION_ID="$(sed -n 's/^#define LegacyExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+if [ -z "$EXTENSION_ID" ] || [ -z "$LEGACY_EXTENSION_ID" ]; then
+  echo "Could not read extension IDs from $ID_DEFINITIONS" >&2
+  exit 1
+fi
 
 case "$ARCH" in
   amd64)
@@ -56,7 +62,7 @@ cat > "$APP_DIR/com.vless.eevee.helper.json.template" <<'MANIFEST'
   "description": "vless-eevee helper",
   "path": "/Library/Application Support/vless-eevee/helper",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://pflnlemikfjdffpkadjjemologkalkcl/"]
+  "allowed_origins": ["chrome-extension://__CURRENT_EXTENSION_ID__/", "chrome-extension://__LEGACY_EXTENSION_ID__/"]
 }
 MANIFEST
 if [ -d "/Applications/Google Chrome.app" ]; then
@@ -100,6 +106,16 @@ if [ "$GUI_UID" -gt 0 ]; then
 fi
 EOF
 chmod 755 "$TMP_DIR/scripts/postinstall"
+python3 - "$TMP_DIR/scripts/postinstall" "$EXTENSION_ID" "$LEGACY_EXTENSION_ID" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+text = text.replace("__CURRENT_EXTENSION_ID__", sys.argv[2])
+text = text.replace("__LEGACY_EXTENSION_ID__", sys.argv[3])
+path.write_text(text)
+PY
 
 ICONSET_DIR="$TMP_DIR/vless-eevee.iconset"
 mkdir -p "$ICONSET_DIR" "$TRAY_APP/Contents/Resources"
@@ -172,7 +188,7 @@ curl --fail --location --retry 3 \
   --output "$TMP_DIR/xray.zip"
 unzip -j -o "$TMP_DIR/xray.zip" xray geoip.dat geosite.dat -d "$APP_DIR"
 python3 "$SCRIPT_DIR/download-cores.py" darwin "$GOARCH" "$APP_DIR" \
-  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
+  --helper-version "$VERSION" --xray-version "$XRAY_VERSION"
 chmod 755 "$APP_DIR/helper" "$APP_DIR/vless-eevee-updater" "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 codesign --force --sign - "$APP_DIR/helper"
 codesign --force --sign - "$APP_DIR/vless-eevee-updater"
@@ -187,18 +203,18 @@ cat > "$HOST_DIR/$HOST_NAME.json" << EOF
   "description": "vless-eevee helper",
   "path": "/Library/Application Support/vless-eevee/helper",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/", "chrome-extension://$LEGACY_EXTENSION_ID/"]
 }
 EOF
 
-mkdir -p "$REPO_ROOT/dist"
-OUTPUT="$REPO_ROOT/dist/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"
+OUTPUT_DIR="${2:-$REPO_ROOT/dist}"
+mkdir -p "$OUTPUT_DIR"
+OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"
 PORTABLE_DIR="$TMP_DIR/portable"
-mkdir -p "$PORTABLE_DIR/extension"
+mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
-cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
-cp "$APP_DIR/components.json" "$REPO_ROOT/dist/components-macos-${GOARCH}.json"
-tar -C "$PORTABLE_DIR" -czf "$REPO_ROOT/dist/vless-eevee.macos.${PORTABLE_ARCH}.portable.tar.gz" .
+cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-macos-${GOARCH}.json"
+tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/vless-eevee.macos.${PORTABLE_ARCH}.portable.tar.gz" .
 pkgbuild \
   --root "$PAYLOAD" \
   --scripts "$TMP_DIR/scripts" \

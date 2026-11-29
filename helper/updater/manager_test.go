@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -47,73 +48,27 @@ func TestVersionNeedsUpdate(t *testing.T) {
 
 func TestComponentVersionMetadataMatch(t *testing.T) {
 	components := ComponentVersions{
-		Helper: "1.2.3", Extension: "1.2.3",
-		Cores: map[string]string{"xray": "1.8.0", "sing-box": "1.11.0", "mihomo": "1.19.0"},
-		Geo:   map[string]string{"geoip": "1.8.0", "geosite": "1.8.0"},
+		Helper: "1.2.3",
+		Cores:  map[string]string{"xray": "1.8.0", "sing-box": "1.11.0", "mihomo": "1.19.0"},
+		Geo:    map[string]string{"geoip": "1.8.0", "geosite": "1.8.0"},
 	}
 	if err := compareComponentVersions(components, components); err != nil {
 		t.Fatalf("matching metadata rejected: %v", err)
 	}
-	components.Extension = ""
-	if err := compareComponentVersions(components, ComponentVersions{
-		Helper: "1.2.3", Extension: "1.2.3",
-		Cores: map[string]string{"xray": "1.8.0", "sing-box": "1.11.0", "mihomo": "1.19.0"},
-		Geo:   map[string]string{"geoip": "1.8.0", "geosite": "1.8.0"},
-	}); err != nil {
-		t.Fatalf("extension version should be read separately from its manifest: %v", err)
+	var legacy ComponentVersions
+	if err := json.Unmarshal([]byte(`{"helper":"1.2.3","extension":"99.0.0","cores":{"xray":"1.8.0","sing-box":"1.11.0","mihomo":"1.19.0"},"geo":{"geoip":"1.8.0","geosite":"1.8.0"}}`), &legacy); err != nil {
+		t.Fatalf("legacy extension component metadata rejected: %v", err)
+	}
+	if err := compareComponentVersions(legacy, components); err != nil {
+		t.Fatalf("legacy extension component must be ignored: %v", err)
 	}
 	components.Cores["mihomo"] = "1.18.0"
 	if err := compareComponentVersions(components, ComponentVersions{
-		Helper: "1.2.3", Extension: "1.2.3",
-		Cores: map[string]string{"xray": "1.8.0", "sing-box": "1.11.0", "mihomo": "1.19.0"},
-		Geo:   map[string]string{"geoip": "1.8.0", "geosite": "1.8.0"},
+		Helper: "1.2.3",
+		Cores:  map[string]string{"xray": "1.8.0", "sing-box": "1.11.0", "mihomo": "1.19.0"},
+		Geo:    map[string]string{"geoip": "1.8.0", "geosite": "1.8.0"},
 	}); err == nil {
 		t.Fatal("mismatched portable component versions accepted")
-	}
-}
-
-func TestWorkerPermissionFailureDoesNotBlockExtensionUpdate(t *testing.T) {
-	appDir := t.TempDir()
-	extensionDir := t.TempDir()
-	archiveDir := t.TempDir()
-	writeTestFile(t, filepath.Join(extensionDir, "manifest.json"), `{"version":"1.0.0"}`)
-	writeTestFile(t, filepath.Join(extensionDir, "background.js"), "old")
-	writeTestFile(t, filepath.Join(extensionDir, "removed-from-release.js"), "stale")
-	writeTestFile(t, filepath.Join(archiveDir, "extension", "manifest.json"), `{"version":"1.0.1"}`)
-	writeTestFile(t, filepath.Join(archiveDir, "extension", "background.js"), "new")
-
-	controller := &testWorkerController{stopErr: errPermissionDenied}
-	result := UpdateResult{
-		Current: ComponentVersions{Extension: "1.0.0"},
-		Components: map[string]ComponentStatus{
-			"helper":    {Status: "update_available", Current: "1.0.0", Latest: "1.0.1"},
-			"cores":     {Status: "up_to_date"},
-			"extension": {Status: "update_available", Current: "1.0.0", Latest: "1.0.1"},
-		},
-	}
-	latest := ComponentVersions{Helper: "1.0.1", Extension: "1.0.1"}
-	code, err := applyRelease(context.Background(), operationOptions{
-		GOOS:       runtime.GOOS,
-		Controller: controller,
-	}, appDir, t.TempDir(), extensionDir, archiveDir, ComponentVersions{Helper: "1.0.0"}, true, latest, &result)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != exitPermission {
-		t.Fatalf("exit code = %d, want permission failure (%d)", code, exitPermission)
-	}
-	if result.Components["helper"].Status != "permission_denied" {
-		t.Fatalf("helper status = %q", result.Components["helper"].Status)
-	}
-	if result.Components["extension"].Status != "updated" || !result.ExtensionReloadRequired {
-		t.Fatalf("extension update was not applied: %+v", result.Components["extension"])
-	}
-	content, err := os.ReadFile(filepath.Join(extensionDir, "background.js"))
-	if err != nil || string(content) != "new" {
-		t.Fatalf("extension file = %q, err = %v", content, err)
-	}
-	if _, err := os.Stat(filepath.Join(extensionDir, "removed-from-release.js")); !os.IsNotExist(err) {
-		t.Fatalf("stale extension file remains after update: %v", err)
 	}
 }
 
@@ -127,15 +82,14 @@ func TestWorkerStartFailureRollsBackFiles(t *testing.T) {
 	controller := &testWorkerController{startErr: errors.New("worker failed to restart")}
 	result := UpdateResult{
 		Components: map[string]ComponentStatus{
-			"helper":    {Status: "update_available", Current: "1.0.0", Latest: "1.0.1"},
-			"cores":     {Status: "up_to_date"},
-			"extension": {Status: "extension_dir_not_set"},
+			"helper": {Status: "update_available", Current: "1.0.0", Latest: "1.0.1"},
+			"cores":  {Status: "up_to_date"},
 		},
 	}
 	code, err := applyRelease(context.Background(), operationOptions{
 		GOOS:       runtime.GOOS,
 		Controller: controller,
-	}, appDir, t.TempDir(), "", archiveDir, ComponentVersions{Helper: "1.0.0"}, true, ComponentVersions{Helper: "1.0.1"}, &result)
+	}, appDir, t.TempDir(), archiveDir, ComponentVersions{Helper: "1.0.0"}, true, ComponentVersions{Helper: "1.0.1"}, &result)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +102,17 @@ func TestWorkerStartFailureRollsBackFiles(t *testing.T) {
 	}
 	if controller.startCalls != 2 {
 		t.Fatalf("worker start attempts = %d, want failed start plus rollback restart", controller.startCalls)
+	}
+}
+
+func TestPortablePayloadDoesNotRequireOrInspectExtension(t *testing.T) {
+	directory := t.TempDir()
+	for _, name := range []string{"helper", "xray", "sing-box", "mihomo", "geoip.dat", "geosite.dat", "components.json"} {
+		writeTestFile(t, filepath.Join(directory, name), "payload")
+	}
+	writeTestFile(t, filepath.Join(directory, "extension", "manifest.json"), "not parsed")
+	if err := validatePortablePayload(directory, "linux"); err != nil {
+		t.Fatalf("portable payload with no updater-owned extension requirement was rejected: %v", err)
 	}
 }
 

@@ -3,12 +3,18 @@
 # Использование: ./install-macos.sh
 set -e
 
-EXT_ID="pflnlemikfjdffpkadjjemologkalkcl"
 HOST_NAME="com.vless.eevee.helper"
 APP_DIR="$HOME/Library/Application Support/vless-eevee"
 NM_DIR="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
+EXT_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+LEGACY_EXT_ID="$(sed -n 's/^#define LegacyExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
+if [ -z "$EXT_ID" ] || [ -z "$LEGACY_EXT_ID" ]; then
+  echo "Не удалось прочитать ID расширений из $ID_DEFINITIONS." >&2
+  exit 1
+fi
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
 
 mkdir -p "$APP_DIR" "$NM_DIR"
@@ -33,7 +39,7 @@ XRAY_VERSION="$(curl --fail --silent --show-error --location \
   https://api.github.com/repos/XTLS/Xray-core/releases/latest |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')"
 python3 "$SCRIPT_DIR/../packaging/download-cores.py" darwin "$CORE_ARCH" "$APP_DIR" \
-  --helper-version "$VERSION" --extension-version "$VERSION" --xray-version "$XRAY_VERSION"
+  --helper-version "$VERSION" --xray-version "$XRAY_VERSION"
 
 # Базы geoip/geosite нужны xray для routing-правил вида geosite:category-ru /
 # geoip:ru — без них конфиг из подписки не загрузится. Кладём рядом с xray.
@@ -56,7 +62,7 @@ cat > "$NM_DIR/$HOST_NAME.json" << EOF
   "description": "vless-eevee helper",
   "path": "$APP_DIR/helper",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://$EXT_ID/"]
+  "allowed_origins": ["chrome-extension://$EXT_ID/", "chrome-extension://$LEGACY_EXT_ID/"]
 }
 EOF
 

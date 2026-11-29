@@ -23,7 +23,7 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 	flags := flag.NewFlagSet("vless-eevee-updater", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
-	extensionDir := flags.String("extension-dir", "", "unpacked Chrome extension directory")
+	extensionDir := flags.String("extension-dir", "", "deprecated; ignored (the browser updates the extension)")
 	releaseURL := flags.String("release-url", "", "base URL for release files (HTTPS or loopback HTTP)")
 	dataDir := flags.String("data-dir", "", "worker data directory used when restarting it")
 	configDir := flags.String("config-dir", "", "updater settings, log, and lock directory")
@@ -93,6 +93,9 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, message)
 		fmt.Fprintln(logFile, time.Now().Format(time.RFC3339)+" "+message)
 	}
+	if *extensionDir != "" {
+		progress("WARNING: --extension-dir is ignored; the extension updates automatically through Chrome Web Store")
+	}
 	if resolvedReleaseURL != "" {
 		fmt.Fprintln(logFile, time.Now().Format(time.RFC3339)+" release_source="+resolvedReleaseURL)
 	}
@@ -100,7 +103,6 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 		Directory:       *directory,
 		DataDirectory:   *dataDir,
 		ConfigDirectory: resolvedConfigDir,
-		ExtensionDir:    *extensionDir,
 		ReleaseURL:      resolvedReleaseURL,
 		Mode:            mode,
 		Progress:        progress,
@@ -146,9 +148,6 @@ func emitFailure(stdout, stderr *os.File, jsonOutput bool, code int, err error) 
 func formatResult(result UpdateResult) string {
 	if result.UpdateAvailable {
 		return "Updates are available."
-	}
-	if result.ExtensionReloadRequired {
-		return "Update installed. Reload the extension in chrome://extensions."
 	}
 	return "No updates available."
 }

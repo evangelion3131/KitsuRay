@@ -32,6 +32,7 @@ import (
 
 type request struct {
 	ID                  int             `json:"id"`
+	ProtocolVersion     int             `json:"protocolVersion,omitempty"`
 	Cmd                 string          `json:"cmd"`
 	Core                string          `json:"core,omitempty"`
 	Link                string          `json:"link,omitempty"`   // proxy URI
@@ -58,6 +59,7 @@ type serverMetadata struct {
 
 type response struct {
 	ID              int             `json:"id"`
+	ProtocolVersion int             `json:"protocolVersion,omitempty"`
 	OK              bool            `json:"ok"`
 	Version         string          `json:"version,omitempty"`
 	Port            int             `json:"port,omitempty"`
@@ -264,7 +266,10 @@ func runDaemon() error {
 	return server.Serve(listener)
 }
 
-func handle(req request) response {
+func handle(req request) (result response) {
+	defer func() {
+		result.ProtocolVersion = 1
+	}()
 	switch req.Cmd {
 	case "version":
 		return response{ID: req.ID, OK: true, Version: appVersion}

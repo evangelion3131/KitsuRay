@@ -11,8 +11,7 @@
 ; Результат: vless-eevee-Setup.exe (не подписан — SmartScreen предупредит).
 ; ============================================================
 
-; ID фиксирован публичным ключом в extension/manifest.json.
-#define ExtensionId "pflnlemikfjdffpkadjjemologkalkcl"
+#include "extension-ids.issinc"
 
 #define AppName    "vless-eevee"
 #define AppVersion "0.4.0"
@@ -73,7 +72,7 @@ begin
     '  "description": "vless-eevee helper",' + #13#10 +
     '  "path": "' + HelperPath + '",' + #13#10 +
     '  "type": "stdio",' + #13#10 +
-    '  "allowed_origins": ["chrome-extension://{#ExtensionId}/"]' + #13#10 +
+    '  "allowed_origins": ["chrome-extension://{#CurrentExtensionId}/", "chrome-extension://{#LegacyExtensionId}/"]' + #13#10 +
     '}' + #13#10;
   SaveStringToFile(ManifestPath, Json, False);
 end;

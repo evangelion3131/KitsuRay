@@ -1,0 +1,3 @@
+#define CurrentExtensionId "mdilffmfflbgpfoblgbgldgjhimldeff"
+; Legacy extension ID: remove after migration is complete.
+#define LegacyExtensionId "pflnlemikfjdffpkadjjemologkalkcl"

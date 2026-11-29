@@ -82,7 +82,7 @@ func TestUIAPIRequiresTokenAndValidHostAndOrigin(t *testing.T) {
 		{name: "valid", token: token, origin: server.URL, wantStatus: http.StatusOK},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request, err := http.NewRequest(http.MethodGet, server.URL+"/api/settings", nil)
+			request, err := http.NewRequest(http.MethodGet, server.URL+"/api/status", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestUIAPIRequiresTokenAndValidHostAndOrigin(t *testing.T) {
 
 func TestUIStateChangingEndpointsRequirePOST(t *testing.T) {
 	application, server := testUIApplication(t)
-	for _, path := range []string{"/api/heartbeat", "/api/check", "/api/apply", "/api/pick-folder"} {
+	for _, path := range []string{"/api/heartbeat", "/api/check", "/api/apply"} {
 		response := uiRequest(t, server, application.token, http.MethodGet, path, nil)
 		closeResponse(t, response)
 		if response.StatusCode != http.StatusMethodNotAllowed {
@@ -181,12 +181,14 @@ func TestUIFaviconIsPublicAndUnknownPathsRemainNotFound(t *testing.T) {
 	}
 }
 
-func TestUISettingsAndStatus(t *testing.T) {
+func TestUIStatusAndLegacyUpdaterConfig(t *testing.T) {
 	application, server := testUIApplication(t)
 	application.options.ReleaseURL = "http://127.0.0.1:8000/test-releases"
-	extensionDirectory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(extensionDirectory, "manifest.json"), []byte(`{"version":"1.2.3"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(application.options.ConfigDirectory, "updater.json"), []byte(`{"extension_dir":"/legacy/unpacked/extension"}`), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := loadUpdaterConfig(application.options.ConfigDirectory); err != nil {
+		t.Fatalf("legacy updater.json should be ignored without error: %v", err)
 	}
 	versions := ComponentVersions{
 		Helper: "1.2.0",
@@ -201,35 +203,15 @@ func TestUISettingsAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response := uiRequest(t, server, application.token, http.MethodPost, "/api/settings", UpdaterConfig{ExtensionDir: extensionDirectory})
-	if response.StatusCode != http.StatusOK {
-		closeResponse(t, response)
-		t.Fatalf("POST settings status = %d", response.StatusCode)
-	}
-	closeResponse(t, response)
-	response = uiRequest(t, server, application.token, http.MethodGet, "/api/settings", nil)
-	var settings UpdaterConfig
-	if err := json.NewDecoder(response.Body).Decode(&settings); err != nil {
-		closeResponse(t, response)
-		t.Fatal(err)
-	}
-	closeResponse(t, response)
-	if settings.ExtensionDir != extensionDirectory {
-		t.Fatalf("saved extension directory = %q", settings.ExtensionDir)
-	}
-
-	response = uiRequest(t, server, application.token, http.MethodGet, "/api/status", nil)
+	response := uiRequest(t, server, application.token, http.MethodGet, "/api/status", nil)
 	var status uiStatus
 	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
 		closeResponse(t, response)
 		t.Fatal(err)
 	}
 	closeResponse(t, response)
-	if status.Installed["helper"] != "1.2.0" || status.Installed["extension"] != "1.2.3" {
+	if status.Installed["helper"] != "1.2.0" || len(status.Installed) != 6 {
 		t.Fatalf("installed component versions = %+v", status.Installed)
-	}
-	if status.ExtensionDir != extensionDirectory || !status.ExtensionDirSet {
-		t.Fatalf("extension status = %+v", status)
 	}
 	if status.Directory != application.options.Directory ||
 		status.ConfigDirectory != application.options.ConfigDirectory ||
@@ -237,9 +219,16 @@ func TestUISettingsAndStatus(t *testing.T) {
 		status.ReleaseSource != application.options.ReleaseURL {
 		t.Fatalf("status folders = %+v", status)
 	}
-	for _, component := range []string{"helper", "xray", "sing-box", "mihomo", "geoip", "geosite", "extension", "data", "config"} {
+	for _, component := range []string{"helper", "xray", "sing-box", "mihomo", "geoip", "geosite", "data", "config"} {
 		if _, ok := status.Writable[component]; !ok {
 			t.Errorf("writable status is missing %q", component)
+		}
+	}
+	for _, path := range []string{"/api/settings", "/api/pick-folder"} {
+		response := uiRequest(t, server, application.token, http.MethodPost, path, map[string]string{})
+		closeResponse(t, response)
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("removed extension endpoint %s status = %d, want %d", path, response.StatusCode, http.StatusNotFound)
 		}
 	}
 }
@@ -342,11 +331,9 @@ func TestUIApplyReportsPermissionFailurePerComponent(t *testing.T) {
 		options.Progress("Проверяю права")
 		return UpdateResult{
 			Components: map[string]ComponentStatus{
-				"helper":    {Status: "permission_denied", Error: "read-only"},
-				"cores":     {Status: "permission_denied"},
-				"extension": {Status: "updated"},
+				"helper": {Status: "permission_denied", Error: "read-only"},
+				"cores":  {Status: "permission_denied"},
 			},
-			ExtensionReloadRequired: true,
 		}, exitPermission, nil
 	}
 	_, events, unsubscribe := application.events.subscribe(0)
@@ -373,9 +360,7 @@ func TestUIApplyReportsPermissionFailurePerComponent(t *testing.T) {
 			if payload.ExitCode != exitPermission {
 				t.Fatalf("apply exit code = %d, want %d", payload.ExitCode, exitPermission)
 			}
-			if payload.Result.Components["helper"].Status != "permission_denied" ||
-				payload.Result.Components["extension"].Status != "updated" ||
-				!payload.Result.ExtensionReloadRequired {
+			if payload.Result.Components["helper"].Status != "permission_denied" {
 				t.Fatalf("partial apply result = %+v", payload.Result)
 			}
 			return
@@ -481,10 +466,11 @@ func TestUpdaterUIPageIsEmbeddedAndOffline(t *testing.T) {
 	page := string(updaterUIPage)
 	if !strings.Contains(page, `<html lang="ru">`) ||
 		!strings.Contains(page, "prefers-color-scheme") ||
-		!strings.Contains(page, "chrome://extensions") {
+		!strings.Contains(page, "Расширение обновляется автоматически через") {
 		t.Fatal("embedded updater page is missing required UI features")
 	}
-	if strings.Contains(page, "https://") || strings.Contains(page, "http://") {
-		t.Fatal("embedded updater page contains an external URL")
+	if strings.Count(page, "https://") != 1 ||
+		!strings.Contains(page, "https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff") {
+		t.Fatal("embedded updater page contains unexpected external resources")
 	}
 }

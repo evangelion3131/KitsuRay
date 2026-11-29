@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vless-eevee",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Прокси только для браузера: VLESS, VMess, Trojan, Shadowsocks и другие протоколы. Система остаётся нетронутой.",
   "short_description": "Прокси-клиент для браузера с поддержкой разных схем",
   "homepage_url": "https://github.com/evangelion3131/vless-extension",
@@ -16,8 +16,7 @@
     "activeTab"
   ],
   "host_permissions": [
-    "https://*/*",
-    "http://*/*"
+    "https://api.ipify.org/*"
   ],
   "background": {
     "service_worker": "background.js",

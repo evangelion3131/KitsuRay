@@ -3,13 +3,20 @@ set -eu
 
 remove_legacy_extension_policy() {
     rm -f \
-        /opt/google/chrome/extensions/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /usr/share/google-chrome/extensions/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /usr/share/chromium/extensions/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /usr/share/brave-browser/extensions/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /etc/opt/chrome/policies/managed/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /etc/chromium/policies/managed/pflnlemikfjdffpkadjjemologkalkcl.json \
-        /etc/brave/policies/managed/pflnlemikfjdffpkadjjemologkalkcl.json
+        /opt/google/chrome/extensions/@CURRENT_EXTENSION_ID@.json \
+        /usr/share/google-chrome/extensions/@CURRENT_EXTENSION_ID@.json \
+        /usr/share/chromium/extensions/@CURRENT_EXTENSION_ID@.json \
+        /usr/share/brave-browser/extensions/@CURRENT_EXTENSION_ID@.json \
+        /etc/opt/chrome/policies/managed/@CURRENT_EXTENSION_ID@.json \
+        /etc/chromium/policies/managed/@CURRENT_EXTENSION_ID@.json \
+        /etc/brave/policies/managed/@CURRENT_EXTENSION_ID@.json \
+        /opt/google/chrome/extensions/@LEGACY_EXTENSION_ID@.json \
+        /usr/share/google-chrome/extensions/@LEGACY_EXTENSION_ID@.json \
+        /usr/share/chromium/extensions/@LEGACY_EXTENSION_ID@.json \
+        /usr/share/brave-browser/extensions/@LEGACY_EXTENSION_ID@.json \
+        /etc/opt/chrome/policies/managed/@LEGACY_EXTENSION_ID@.json \
+        /etc/chromium/policies/managed/@LEGACY_EXTENSION_ID@.json \
+        /etc/brave/policies/managed/@LEGACY_EXTENSION_ID@.json
 }
 
 register_brave_host() {
@@ -31,7 +38,7 @@ EOF
   "description": "vless-eevee helper",
   "path": "/opt/vless-eevee/helper",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://pflnlemikfjdffpkadjjemologkalkcl/"]
+  "allowed_origins": ["chrome-extension://@CURRENT_EXTENSION_ID@/", "chrome-extension://@LEGACY_EXTENSION_ID@/"]
 }
 EOF
     install -o "$uid" -g "$gid" -m 644 "$manifest_tmp" "$host_dir/com.vless.eevee.helper.json"

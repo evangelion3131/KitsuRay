@@ -15,7 +15,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 )
 
@@ -32,7 +31,6 @@ type operationOptions struct {
 	Directory       string
 	DataDirectory   string
 	ConfigDirectory string
-	ExtensionDir    string
 	ReleaseURL      string
 	Mode            string
 	GOOS            string
@@ -103,11 +101,9 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	if options.HTTPClient == nil {
 		options.HTTPClient = newHTTPClient()
 	}
-	config, err := loadUpdaterConfig(options.ConfigDirectory)
-	if err != nil {
+	if _, err := loadUpdaterConfig(options.ConfigDirectory); err != nil {
 		return result, classifyFilesystemError(err), err
 	}
-	extensionDir := replacementTarget("", options.ExtensionDir, config)
 	current, hasComponents, err := readComponents(directory)
 	if err != nil {
 		return result, classifyFilesystemError(err), err
@@ -130,29 +126,6 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	}
 	if result.Current.Geo == nil {
 		result.Current.Geo = map[string]string{}
-	}
-	if extensionDir == "" {
-		result.Components["extension"] = ComponentStatus{Status: "extension_dir_not_set", Latest: release.Manifest.Components.Extension}
-	} else {
-		extensionVersion, versionErr := readExtensionVersion(extensionDir)
-		if versionErr != nil {
-			if classifyFilesystemError(versionErr) == exitPermission {
-				result.Components["extension"] = ComponentStatus{Status: "permission_denied", Error: versionErr.Error()}
-			} else {
-				result.Components["extension"] = ComponentStatus{Status: "failed", Error: versionErr.Error()}
-			}
-		} else {
-			result.Current.Extension = extensionVersion
-			needsUpdate, compareErr := versionNeedsUpdate(extensionVersion, release.Manifest.Components.Extension)
-			if compareErr != nil {
-				result.Components["extension"] = ComponentStatus{Status: "failed", Current: extensionVersion, Latest: release.Manifest.Components.Extension, Error: compareErr.Error()}
-			} else if needsUpdate {
-				result.Components["extension"] = ComponentStatus{Status: "update_available", Current: extensionVersion, Latest: release.Manifest.Components.Extension}
-				result.UpdateAvailable = true
-			} else {
-				result.Components["extension"] = ComponentStatus{Status: "up_to_date", Current: extensionVersion, Latest: release.Manifest.Components.Extension}
-			}
-		}
 	}
 	helperUpdate, helperErr := versionNeedsUpdate(current.Helper, release.Manifest.Components.Helper)
 	if !hasComponents {
@@ -224,14 +197,7 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	if err := compareComponentVersions(payloadComponents, release.Manifest.Components); err != nil {
 		return result, exitInstall, fmt.Errorf("portable archive metadata mismatch: %w", err)
 	}
-	payloadExtensionVersion, err := readExtensionVersion(filepath.Join(archiveDir, "extension"))
-	if err != nil {
-		return result, classifyFilesystemError(err), err
-	}
-	if payloadExtensionVersion != release.Manifest.Components.Extension {
-		return result, exitInstall, fmt.Errorf("portable extension version %s differs from release manifest %s", payloadExtensionVersion, release.Manifest.Components.Extension)
-	}
-	code, err := applyRelease(ctx, options, directory, options.DataDirectory, extensionDir, archiveDir, current, hasComponents, release.Manifest.Components, &result)
+	code, err := applyRelease(ctx, options, directory, options.DataDirectory, archiveDir, current, hasComponents, release.Manifest.Components, &result)
 	return result, code, err
 }
 
@@ -294,24 +260,6 @@ func versionNeedsUpdate(current, latest string) (bool, error) {
 	}
 	comparison, err := compareSemanticVersions(latestVersion, currentVersion)
 	return comparison > 0, err
-}
-
-func readExtensionVersion(directory string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(directory, "manifest.json"))
-	if err != nil {
-		return "", fmt.Errorf("read extension manifest: %w", err)
-	}
-	var manifest struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return "", fmt.Errorf("decode extension manifest: %w", err)
-	}
-	version, err := normalizeReleaseVersion(manifest.Version)
-	if err != nil {
-		return "", fmt.Errorf("invalid extension version: %w", err)
-	}
-	return version, nil
 }
 
 func extractPortableArchive(data []byte, archiveName, destination string) error {
@@ -458,10 +406,7 @@ func validatePortablePayload(directory, goos string) error {
 			return fmt.Errorf("portable archive missing required file %s: %w", name, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(directory, "extension", "manifest.json")); err == nil {
-		return nil
-	}
-	return fmt.Errorf("portable archive has no extension/manifest.json")
+	return nil
 }
 
 func isExecutable(name string) bool {
@@ -485,71 +430,7 @@ func readPortableComponents(directory string) (ComponentVersions, error) {
 	return components, nil
 }
 
-func collectExtensionFiles(directory string) ([]string, error) {
-	root := filepath.Join(directory, "extension")
-	if _, err := os.Stat(filepath.Join(root, "manifest.json")); err != nil {
-		return nil, fmt.Errorf("extension manifest missing from portable archive")
-	}
-	var names []string
-	err := filepath.WalkDir(root, func(current string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("extension contains a symlink: %s", current)
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("extension contains a non-regular file: %s", current)
-		}
-		relative, err := filepath.Rel(root, current)
-		if err != nil {
-			return err
-		}
-		names = append(names, filepath.ToSlash(relative))
-		return nil
-	})
-	sort.Strings(names)
-	return names, err
-}
-
-func collectInstalledExtensionFiles(directory string) ([]string, error) {
-	var names []string
-	err := filepath.WalkDir(directory, func(current string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("installed extension contains a symlink: %s", current)
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("installed extension contains a non-regular file: %s", current)
-		}
-		relative, err := filepath.Rel(directory, current)
-		if err != nil {
-			return err
-		}
-		names = append(names, filepath.ToSlash(relative))
-		return nil
-	})
-	sort.Strings(names)
-	return names, err
-}
-
-func applyRelease(ctx context.Context, options operationOptions, directory, dataDir, extensionDir, archiveDir string, current ComponentVersions, hasComponents bool, latest ComponentVersions, result *UpdateResult) (int, error) {
+func applyRelease(ctx context.Context, options operationOptions, directory, dataDir, archiveDir string, current ComponentVersions, hasComponents bool, latest ComponentVersions, result *UpdateResult) (int, error) {
 	helperStatus := result.Components["helper"]
 	coresStatus := result.Components["cores"]
 	helperNeeded := helperStatus.Status == "update_available"
@@ -603,9 +484,7 @@ func applyRelease(ctx context.Context, options operationOptions, directory, data
 				}
 				if len(pending) > 0 {
 					if !hasComponents || helperNeeded || coresNeeded {
-						metadata := current
-						metadata.Extension = ""
-						metaStage, err := stageJSON(directory, "components.json", metadata)
+						metaStage, err := stageJSON(directory, "components.json", current)
 						if err == nil {
 							var metadataTransaction *fileTransaction
 							metadataTransaction, err = beginFileTransaction(directory, metaStage, []string{"components.json"})
@@ -655,19 +534,10 @@ func applyRelease(ctx context.Context, options operationOptions, directory, data
 			}
 		}
 	}
-	if extensionDir != "" && result.Components["extension"].Status == "update_available" {
-		extensionCode, err := applyExtension(options, extensionDir, archiveDir, latest, result)
-		code = maxExit(code, extensionCode)
-		if err != nil && code == 0 {
-			return code, err
-		}
-	}
 	if code == 0 {
 		result.UpdateAvailable = false
-		result.ExtensionReloadRequired = result.Components["extension"].Status == "updated"
 		return exitOK, nil
 	}
-	result.ExtensionReloadRequired = result.Components["extension"].Status == "updated"
 	return code, nil
 }
 
@@ -678,88 +548,6 @@ func applyFilesFromArchive(directory, archiveDir string, files []string) (*fileT
 	}
 	defer os.RemoveAll(stagedRoot)
 	return beginFileTransaction(directory, stagedRoot, files)
-}
-
-func applyExtension(options operationOptions, extensionDir, archiveDir string, latest ComponentVersions, result *UpdateResult) (int, error) {
-	if err := directoryWritable(extensionDir); err != nil {
-		status := "failed"
-		code := exitInstall
-		if classifyFilesystemError(err) == exitPermission {
-			status, code = "permission_denied", exitPermission
-		}
-		result.Components["extension"] = ComponentStatus{Status: status, Current: result.Current.Extension, Latest: latest.Extension, Error: err.Error()}
-		return code, nil
-	}
-	version, err := readExtensionVersion(extensionDir)
-	if err != nil {
-		if classifyFilesystemError(err) == exitPermission {
-			result.Components["extension"] = ComponentStatus{Status: "permission_denied", Latest: latest.Extension, Error: err.Error()}
-			return exitPermission, nil
-		}
-		result.Components["extension"] = ComponentStatus{Status: "failed", Latest: latest.Extension, Error: err.Error()}
-		return exitInstall, nil
-	}
-	if options.Progress != nil {
-		options.Progress("Updating unpacked extension in place")
-	}
-	files, err := collectExtensionFiles(archiveDir)
-	if err != nil {
-		result.Components["extension"] = ComponentStatus{Status: "failed", Current: version, Latest: latest.Extension, Error: err.Error()}
-		return exitInstall, err
-	}
-	if _, err := readExtensionVersion(filepath.Join(archiveDir, "extension")); err != nil {
-		result.Components["extension"] = ComponentStatus{Status: "failed", Current: version, Latest: latest.Extension, Error: err.Error()}
-		return exitInstall, err
-	}
-	existingFiles, err := collectInstalledExtensionFiles(extensionDir)
-	if err != nil {
-		status := "failed"
-		code := exitInstall
-		if classifyFilesystemError(err) == exitPermission {
-			status, code = "permission_denied", exitPermission
-		}
-		result.Components["extension"] = ComponentStatus{Status: status, Current: version, Latest: latest.Extension, Error: err.Error()}
-		return code, nil
-	}
-	incoming := make(map[string]struct{}, len(files))
-	for _, name := range files {
-		incoming[name] = struct{}{}
-	}
-	var staleFiles []string
-	for _, name := range existingFiles {
-		if _, ok := incoming[name]; !ok {
-			staleFiles = append(staleFiles, name)
-		}
-	}
-	stagedRoot, err := stageFiles(filepath.Join(archiveDir, "extension"), extensionDir, files)
-	if err != nil {
-		status := "failed"
-		code := exitInstall
-		if classifyFilesystemError(err) == exitPermission {
-			status, code = "permission_denied", exitPermission
-		}
-		result.Components["extension"] = ComponentStatus{Status: status, Current: version, Latest: latest.Extension, Error: err.Error()}
-		return code, nil
-	}
-	defer os.RemoveAll(stagedRoot)
-	transaction, err := beginFileTransactionWithDeletes(extensionDir, stagedRoot, files, staleFiles)
-	if err != nil {
-		if classifyFilesystemError(err) == exitPermission {
-			result.Components["extension"] = ComponentStatus{Status: "permission_denied", Current: version, Latest: latest.Extension, Error: err.Error()}
-			return exitPermission, nil
-		}
-		result.Components["extension"] = ComponentStatus{Status: "failed", Current: version, Latest: latest.Extension, Error: err.Error()}
-		return exitInstall, nil
-	}
-	if err := transaction.Commit(); err != nil {
-		_ = transaction.Rollback()
-		result.Components["extension"] = ComponentStatus{Status: "failed", Current: version, Latest: latest.Extension, Error: err.Error()}
-		return exitInstall, nil
-	}
-	result.Current.Extension = latest.Extension
-	result.Components["extension"] = ComponentStatus{Status: "updated", Current: latest.Extension, Latest: latest.Extension}
-	result.ExtensionReloadRequired = true
-	return exitOK, nil
 }
 
 func stageJSON(directory, name string, value any) (string, error) {

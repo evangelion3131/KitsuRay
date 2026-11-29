@@ -10,6 +10,7 @@ import {
 } from "./store.js";
 
 const HOST_NAME = "com.vless.eevee.helper";
+const NATIVE_PROTOCOL_VERSION = 1;
 const ALARM = "subs-tick";
 const TICK_MINUTES = 15;            // как часто проверяем, не пора ли обновить подписки
 const RETRY_MS = 15 * 60 * 1000;    // после неудачи повторяем не чаще
@@ -29,6 +30,9 @@ function connectHelper() {
 
   nativePort.onMessage.addListener((msg) => {
     if (msg && msg.id != null && pending.has(msg.id)) {
+      if (msg.protocolVersion != null && msg.protocolVersion !== NATIVE_PROTOCOL_VERSION) {
+        msg = { id: msg.id, ok: false, error: `Несовместимая версия протокола helper: ${msg.protocolVersion}` };
+      }
       pending.get(msg.id)(msg);
       pending.delete(msg.id);
     }
@@ -69,7 +73,7 @@ function callHelper(cmd, payload = {}, timeoutMs = 15000) {
       }
     }, timeoutMs);
     try {
-      port.postMessage({ id, cmd, ...payload });
+      port.postMessage({ id, cmd, ...payload, protocolVersion: NATIVE_PROTOCOL_VERSION });
     } catch (e) {
       pending.delete(id);
       resolve({ ok: false, error: "не удалось отправить команду helper'у: " + String(e) });

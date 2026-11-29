@@ -6,6 +6,10 @@ vless-eevee is a browser extension that routes browser traffic through a
 proxy server that you provide. This policy explains what the extension does
 and does not do with your data.
 
+The extension is distributed through the
+[Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff);
+Chrome Web Store delivers extension updates automatically.
+
 ## Summary
 
 vless-eevee does **not** collect, store, transmit, or sell any personal

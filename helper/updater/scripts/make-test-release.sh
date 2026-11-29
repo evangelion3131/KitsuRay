@@ -78,7 +78,6 @@ import zipfile
 
 source, destination, version = sys.argv[1:]
 components = None
-extension_manifest_seen = False
 
 def safe_name(name):
     path = pathlib.PurePosixPath(name)
@@ -87,17 +86,12 @@ def safe_name(name):
     return "/".join(part for part in path.parts if part not in ("", "."))
 
 def update_file(name, data):
-    global components, extension_manifest_seen
+    global components
     if name == "components.json":
         components = json.loads(data)
         components["helper"] = version
-        components["extension"] = version
+        components.pop("extension", None)
         return (json.dumps(components, indent=2, ensure_ascii=False) + "\n").encode()
-    if name == "extension/manifest.json":
-        manifest = json.loads(data)
-        manifest["version"] = version
-        extension_manifest_seen = True
-        return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
     return data
 
 if source.endswith(".zip"):
@@ -128,8 +122,8 @@ else:
             updated.size = len(data)
             output.addfile(updated, io.BytesIO(data))
 
-if components is None or not extension_manifest_seen:
-    raise SystemExit("portable archive must contain components.json and extension/manifest.json")
+if components is None:
+    raise SystemExit("portable archive must contain components.json")
 release_manifest = {"version": version, "components": components}
 with open(destination + ".manifest.json", "w", encoding="utf-8") as file:
     json.dump(release_manifest, file, indent=2, ensure_ascii=False)

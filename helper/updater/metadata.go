@@ -8,10 +8,9 @@ import (
 )
 
 type ComponentVersions struct {
-	Helper    string            `json:"helper"`
-	Cores     map[string]string `json:"cores"`
-	Geo       map[string]string `json:"geo"`
-	Extension string            `json:"extension,omitempty"`
+	Helper string            `json:"helper"`
+	Cores  map[string]string `json:"cores"`
+	Geo    map[string]string `json:"geo"`
 }
 
 type ReleaseManifest struct {
@@ -19,9 +18,7 @@ type ReleaseManifest struct {
 	Components ComponentVersions `json:"components"`
 }
 
-type UpdaterConfig struct {
-	ExtensionDir string `json:"extension_dir,omitempty"`
-}
+type UpdaterConfig struct{}
 
 type ComponentStatus struct {
 	Status  string            `json:"status"`
@@ -32,14 +29,13 @@ type ComponentStatus struct {
 }
 
 type UpdateResult struct {
-	Current                 ComponentVersions          `json:"current"`
-	Latest                  ComponentVersions          `json:"latest"`
-	UpdateAvailable         bool                       `json:"update_available"`
-	ReleaseSource           string                     `json:"release_source,omitempty"`
-	ExtensionReloadRequired bool                       `json:"extension_reload_required,omitempty"`
-	ReleaseNotes            string                     `json:"-"`
-	Components              map[string]ComponentStatus `json:"components"`
-	Error                   string                     `json:"error,omitempty"`
+	Current         ComponentVersions          `json:"current"`
+	Latest          ComponentVersions          `json:"latest"`
+	UpdateAvailable bool                       `json:"update_available"`
+	ReleaseSource   string                     `json:"release_source,omitempty"`
+	ReleaseNotes    string                     `json:"-"`
+	Components      map[string]ComponentStatus `json:"components"`
+	Error           string                     `json:"error,omitempty"`
 }
 
 func readComponents(directory string) (ComponentVersions, bool, error) {
@@ -105,14 +101,4 @@ func loadUpdaterConfig(dataDir string) (UpdaterConfig, error) {
 		return config, fmt.Errorf("decode updater.json: %w", err)
 	}
 	return config, nil
-}
-
-func replacementTarget(extensionDir, explicitExtensionDir string, config UpdaterConfig) string {
-	if explicitExtensionDir != "" {
-		return explicitExtensionDir
-	}
-	if config.ExtensionDir != "" {
-		return config.ExtensionDir
-	}
-	return extensionDir
 }

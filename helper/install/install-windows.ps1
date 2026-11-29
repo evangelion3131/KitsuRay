@@ -2,12 +2,20 @@
 # Запуск: powershell -ExecutionPolicy Bypass -File install-windows.ps1
 
 $ErrorActionPreference = "Stop"
-$ExtensionId = "pflnlemikfjdffpkadjjemologkalkcl"
 $HostName = "com.vless.eevee.helper"
 
 $AppDir = "$env:LOCALAPPDATA\vless-eevee"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
+$IdDefinitions = Get-Content (Join-Path $RepoRoot "helper\extension-ids.issinc") -Raw
+if ($IdDefinitions -notmatch '#define CurrentExtensionId "([^"]+)"') {
+    throw "Current extension ID is missing from helper\extension-ids.issinc."
+}
+$ExtensionId = $Matches[1]
+if ($IdDefinitions -notmatch '#define LegacyExtensionId "([^"]+)"') {
+    throw "Legacy extension ID is missing from helper\extension-ids.issinc."
+}
+$LegacyExtensionId = $Matches[1]
 $Version = (Get-Content (Join-Path $RepoRoot "extension\manifest.json") -Raw | ConvertFrom-Json).version
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
@@ -27,10 +35,10 @@ $XrayRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/XTLS/Xray-co
 $XrayVersion = $XrayRelease.tag_name.TrimStart("v")
 if ([System.IO.Path]::GetFileNameWithoutExtension($Python.Source) -eq "py") {
     & $Python.Source -3 $Downloader windows amd64 $AppDir `
-        --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+        --helper-version $Version --xray-version $XrayVersion
 } else {
     & $Python.Source $Downloader windows amd64 $AppDir `
-        --helper-version $Version --extension-version $Version --xray-version $XrayVersion
+        --helper-version $Version --xray-version $XrayVersion
 }
 if ($LASTEXITCODE -ne 0) { throw "Не удалось загрузить sing-box и Mihomo." }
 
@@ -49,7 +57,7 @@ $Manifest = @{
     description     = "vless-eevee helper"
     path            = "$AppDir\helper.exe"
     type            = "stdio"
-    allowed_origins = @("chrome-extension://$ExtensionId/")
+    allowed_origins = @("chrome-extension://$ExtensionId/", "chrome-extension://$LegacyExtensionId/")
 } | ConvertTo-Json
 
 $ManifestPath = "$AppDir\$HostName.json"

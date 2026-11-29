@@ -147,7 +147,7 @@ def write_component_manifest(destination, helper_version, xray_version, core_ver
     )
 
 
-def download_cores(platform, architecture, destination, helper_version=None, extension_version=None, xray_version=None):
+def download_cores(platform, architecture, destination, helper_version=None, xray_version=None):
     if platform not in ("linux", "darwin", "windows"):
         raise ValueError(f"unsupported platform: {platform}")
     if architecture not in ("amd64", "arm64"):
@@ -169,11 +169,10 @@ def download_cores(platform, architecture, destination, helper_version=None, ext
         os.chmod(temporary, 0o755)
         temporary.replace(path)
         print(f"Installed {core} from {asset['name']}")
-    supplied_versions = (helper_version, extension_version, xray_version)
+    supplied_versions = (helper_version, xray_version)
     if any(supplied_versions) and not all(supplied_versions):
-        raise ValueError("helper, extension, and Xray versions must be provided together")
+        raise ValueError("helper and Xray versions must be provided together")
     if all(supplied_versions):
-        normalized_version(extension_version)
         write_component_manifest(destination, helper_version, xray_version, core_versions)
 
 
@@ -182,19 +181,18 @@ def main(argv):
 
     parser = argparse.ArgumentParser(
         usage="download-cores.py <linux|darwin|windows> <amd64|arm64> <destination> "
-        "[--helper-version VERSION --extension-version VERSION --xray-version VERSION]"
+        "[--helper-version VERSION --xray-version VERSION]"
     )
     parser.add_argument("platform", choices=("linux", "darwin", "windows"))
     parser.add_argument("architecture", choices=("amd64", "arm64"))
     parser.add_argument("destination")
     parser.add_argument("--helper-version")
-    parser.add_argument("--extension-version")
     parser.add_argument("--xray-version")
     try:
         options = parser.parse_args(argv[1:])
         download_cores(
             options.platform, options.architecture, options.destination,
-            options.helper_version, options.extension_version, options.xray_version,
+            options.helper_version, options.xray_version,
         )
     except Exception as error:
         raise SystemExit(f"Could not download proxy cores: {error}") from error

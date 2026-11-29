@@ -192,6 +192,7 @@ func TestCLIUsesReleaseURLFlagAndReportsSource(t *testing.T) {
 	code := runCLI([]string{
 		"--dir", directory,
 		"--config-dir", configDirectory,
+		"--extension-dir", t.TempDir(),
 		"--release-url", server.URL,
 		"--check", "--json",
 	}, stdout, stderr)
@@ -212,8 +213,9 @@ func TestCLIUsesReleaseURLFlagAndReportsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(logData), "release_source="+server.URL) {
-		t.Fatalf("CLI log is missing release source: %s", logData)
+	if !strings.Contains(string(logData), "release_source="+server.URL) ||
+		!strings.Contains(string(logData), "--extension-dir is ignored") {
+		t.Fatalf("CLI log is missing release source or deprecated flag warning: %s", logData)
 	}
 }
 
@@ -295,9 +297,9 @@ func testReleaseFiles(t *testing.T, corruptManifestHash bool) (map[string][]byte
 	manifest, err := json.Marshal(ReleaseManifest{
 		Version: "9.9.9",
 		Components: ComponentVersions{
-			Helper: "9.9.9", Extension: "9.9.9",
-			Cores: map[string]string{"xray": "1.0.0", "sing-box": "1.0.0", "mihomo": "1.0.0"},
-			Geo:   map[string]string{"geoip": "1.0.0", "geosite": "1.0.0"},
+			Helper: "9.9.9",
+			Cores:  map[string]string{"xray": "1.0.0", "sing-box": "1.0.0", "mihomo": "1.0.0"},
+			Geo:    map[string]string{"geoip": "1.0.0", "geosite": "1.0.0"},
 		},
 	})
 	if err != nil {
