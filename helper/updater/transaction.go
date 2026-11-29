@@ -98,7 +98,44 @@ func (transaction *fileTransaction) replace(stagedRoot, relative string) error {
 	if err := os.Chmod(source, installedFileMode(relative)); err != nil {
 		return err
 	}
-	if err := os.Rename(source, destination); err != nil {
+	temp, err := os.CreateTemp(filepath.Dir(destination), ".vless-eevee-install-*")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	if err := temp.Chmod(installedFileMode(relative)); err != nil {
+		temp.Close()
+		os.Remove(tempName)
+		return err
+	}
+	input, err := os.Open(source)
+	if err != nil {
+		temp.Close()
+		os.Remove(tempName)
+		return err
+	}
+	_, copyErr := io.Copy(temp, input)
+	inputCloseErr := input.Close()
+	syncErr := temp.Sync()
+	outputCloseErr := temp.Close()
+	if copyErr != nil {
+		os.Remove(tempName)
+		return copyErr
+	}
+	if inputCloseErr != nil {
+		os.Remove(tempName)
+		return inputCloseErr
+	}
+	if syncErr != nil {
+		os.Remove(tempName)
+		return syncErr
+	}
+	if outputCloseErr != nil {
+		os.Remove(tempName)
+		return outputCloseErr
+	}
+	if err := replaceFile(tempName, destination); err != nil {
+		os.Remove(tempName)
 		return err
 	}
 	transaction.installed = append(transaction.installed, relative)
@@ -280,5 +317,58 @@ func directoryWritable(directory string) error {
 		os.Remove(name)
 		return err
 	}
-	return os.Remove(name)
+	renamed := name + ".rename-test"
+	if err := os.Rename(name, renamed); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Remove(renamed); err != nil {
+		return err
+	}
+	return nil
+}
+
+func canReplaceUpdateFiles(directory string, relativePaths []string) error {
+	if err := directoryWritable(directory); err != nil {
+		return err
+	}
+	for _, relative := range relativePaths {
+		if err := validateRelativePath(relative); err != nil {
+			return err
+		}
+		destination := filepath.Join(directory, filepath.FromSlash(relative))
+		info, err := os.Lstat(destination)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("target path %s is not a regular file", relative)
+		}
+		temp, err := os.CreateTemp(directory, ".vless-eevee-replace-test-*")
+		if err != nil {
+			return err
+		}
+		tempName := temp.Name()
+		if err := temp.Close(); err != nil {
+			os.Remove(tempName)
+			return err
+		}
+		if err := os.Remove(tempName); err != nil {
+			return err
+		}
+		backup := destination + ".replace-probe"
+		if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.Rename(destination, backup); err != nil {
+			return err
+		}
+		if err := os.Rename(backup, destination); err != nil {
+			return fmt.Errorf("cannot restore replace probe: %w", err)
+		}
+	}
+	return nil
 }

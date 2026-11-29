@@ -18,7 +18,10 @@ type ReleaseManifest struct {
 	Components ComponentVersions `json:"components"`
 }
 
-type UpdaterConfig struct{}
+type UpdaterConfig struct {
+	UseUnpackedExtension bool   `json:"use_unpacked_extension"`
+	UnpackedExtensionDir string `json:"unpacked_extension_dir,omitempty"`
+}
 
 type ComponentStatus struct {
 	Status  string            `json:"status"`

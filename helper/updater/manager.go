@@ -25,19 +25,26 @@ const (
 	exitChecksum   = 3
 	exitInstall    = 4
 	exitPermission = 5
+	exitLocked     = 6
+	exitReadOnly   = 7
+	exitNoSpace    = 8
+	exitCancelled  = 9
 )
 
 type operationOptions struct {
-	Directory       string
-	DataDirectory   string
-	ConfigDirectory string
-	ReleaseURL      string
-	Mode            string
-	GOOS            string
-	GOARCH          string
-	Controller      workerController
-	HTTPClient      *http.Client
-	Progress        func(string)
+	Directory            string
+	DataDirectory        string
+	ConfigDirectory      string
+	ReleaseURL           string
+	Mode                 string
+	GOOS                 string
+	GOARCH               string
+	Controller           workerController
+	Elevator             Elevator
+	UseUnpackedExtension bool
+	UnpackedExtensionDir string
+	HTTPClient           *http.Client
+	Progress             func(string)
 }
 
 func compareComponentVersions(actual, expected ComponentVersions) error {
@@ -98,11 +105,19 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	if options.Controller == nil {
 		options.Controller = newWorkerController()
 	}
+	if options.Elevator == nil {
+		options.Elevator = newElevator()
+	}
 	if options.HTTPClient == nil {
 		options.HTTPClient = newHTTPClient()
 	}
-	if _, err := loadUpdaterConfig(options.ConfigDirectory); err != nil {
+	config, err := loadUpdaterConfig(options.ConfigDirectory)
+	if err != nil {
 		return result, classifyFilesystemError(err), err
+	}
+	if options.UnpackedExtensionDir == "" {
+		options.UnpackedExtensionDir = config.UnpackedExtensionDir
+		options.UseUnpackedExtension = config.UseUnpackedExtension
 	}
 	current, hasComponents, err := readComponents(directory)
 	if err != nil {
@@ -438,13 +453,67 @@ func applyRelease(ctx context.Context, options operationOptions, directory, data
 	code := componentStatusExitCode(*result)
 	var pending []*fileTransaction
 	if helperNeeded || coresNeeded {
-		if err := directoryWritable(directory); err != nil {
-			if classifyFilesystemError(err) == exitPermission {
-				markPermissionFailure(result, err)
+		updatePaths := make([]string, 0)
+		if helperNeeded {
+			updatePaths = append(updatePaths, executableName("helper", options.GOOS))
+		}
+		if coresNeeded {
+			updatePaths = append(updatePaths, coreFileNames(options.GOOS)...)
+		}
+		updatePaths = append(updatePaths, "components.json")
+		if err := canReplaceUpdateFiles(directory, updatePaths); err != nil {
+			classification := classifyFilesystemError(err)
+			if classification == exitPermission {
+				if options.Elevator == nil {
+					options.Elevator = newElevator()
+				}
+				manifestHash, manifestErr := createElevationManifest(archiveDir, updatePaths)
+				if manifestErr != nil {
+					markInstallFailure(result, helperNeeded, coresNeeded, manifestErr)
+					code = exitInstall
+				} else {
+					if options.Progress != nil {
+						options.Progress("Нужны права администратора")
+					}
+					elevationErr := options.Elevator.Elevate(ctx, ElevatorRequest{
+						StagingDir:   archiveDir,
+						TargetDir:    directory,
+						ManifestHash: manifestHash,
+						DataDir:      dataDir,
+						ConfigDir:    options.ConfigDirectory,
+					})
+					if elevationErr != nil {
+						if errors.Is(elevationErr, errElevationCancelled) {
+							markPermissionFailure(result, elevationErr)
+							result.Error = elevationErr.Error()
+							code = exitCancelled
+						} else if errors.Is(elevationErr, errNoPKExec) {
+							err := fmt.Errorf("нет pkexec: установите polkit или выполните обновление через sudo")
+							markPermissionFailure(result, err)
+							result.Error = err.Error()
+							code = exitPermission
+						} else {
+							markInstallFailure(result, helperNeeded, coresNeeded, elevationErr)
+							result.Error = elevationErr.Error()
+							code = classifyFilesystemError(elevationErr)
+						}
+					} else {
+						result.Current = latest
+						result.UpdateAvailable = false
+						for _, name := range []string{"helper", "cores"} {
+							if status, ok := result.Components[name]; ok && status.Status == "update_available" {
+								status.Status = "updated"
+								status.Error = ""
+								result.Components[name] = status
+							}
+						}
+						code = exitOK
+					}
+				}
 			} else {
 				markInstallFailure(result, helperNeeded, coresNeeded, err)
+				code = maxExit(code, classification)
 			}
-			code = maxExit(code, classifyFilesystemError(err))
 		} else {
 			if options.Progress != nil {
 				options.Progress("Stopping Worker")
@@ -630,6 +699,27 @@ func setGroupError(result *UpdateResult, component string, err error) {
 func classifyFilesystemError(err error) int {
 	if errors.Is(err, os.ErrPermission) || errors.Is(err, errPermissionDenied) {
 		return exitPermission
+	}
+	lower := strings.ToLower(err.Error())
+	for _, marker := range []string{"permission denied", "access is denied", "access denied", "operation not permitted", "authentication is required"} {
+		if strings.Contains(lower, marker) {
+			return exitPermission
+		}
+	}
+	for _, marker := range []string{"read-only file system", "filesystem is read-only", "the media is write protected"} {
+		if strings.Contains(lower, marker) {
+			return exitReadOnly
+		}
+	}
+	for _, marker := range []string{"no space left", "disk full", "insufficient disk space", "not enough disk space"} {
+		if strings.Contains(lower, marker) {
+			return exitNoSpace
+		}
+	}
+	for _, marker := range []string{"being used by another process", "sharing violation", "text file busy", "device or resource busy", "file is locked", "process cannot access"} {
+		if strings.Contains(lower, marker) {
+			return exitLocked
+		}
 	}
 	return exitInstall
 }

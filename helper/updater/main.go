@@ -17,13 +17,16 @@ func main() {
 }
 
 func runCLI(arguments []string, stdout, stderr *os.File) int {
+	if len(arguments) > 0 && arguments[0] == "--apply-update" {
+		return runElevatedApply(arguments[1:], stdout, stderr)
+	}
 	if len(arguments) > 0 && arguments[0] == "ui" {
 		return runUICommand(arguments[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("vless-eevee-updater", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
-	extensionDir := flags.String("extension-dir", "", "deprecated; ignored (the browser updates the extension)")
+	extensionDir := flags.String("extension-dir", "", "путь к распакованному расширению")
 	releaseURL := flags.String("release-url", "", "base URL for release files (HTTPS or loopback HTTP)")
 	dataDir := flags.String("data-dir", "", "worker data directory used when restarting it")
 	configDir := flags.String("config-dir", "", "updater settings, log, and lock directory")
