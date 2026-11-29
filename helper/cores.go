@@ -78,7 +78,7 @@ type vlessCoreConfig struct {
 func normalizeCoreName(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if name == "" {
-		return "sing-box"
+		return "xray"
 	}
 	return name
 }

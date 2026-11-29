@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   intervalHours: 4,
   updateOnStart: true,
   autoConnect: false,
-  core: "sing-box",
+  core: "xray",
   leakProtection: true,
   showTech: true,
   speedTestMB: 1,

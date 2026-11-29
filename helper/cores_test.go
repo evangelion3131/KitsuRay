@@ -377,8 +377,8 @@ func TestGetCoreAdapterNormalizesNamesAndRejectsUnknownCores(t *testing.T) {
 		t.Fatal("unknown core was accepted")
 	}
 	defaultAdapter, err := getCoreAdapter("")
-	if err != nil || defaultAdapter.Name() != "sing-box" {
-		t.Fatalf("empty core adapter = %v, err = %v; want sing-box", defaultAdapter, err)
+	if err != nil || defaultAdapter.Name() != "xray" {
+		t.Fatalf("empty core adapter = %v, err = %v; want xray", defaultAdapter, err)
 	}
 }
 
