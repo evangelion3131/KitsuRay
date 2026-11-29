@@ -32,7 +32,7 @@ const (
 	speedRetryCount            = 3
 	speedRetryBackoff          = 200 * time.Millisecond
 	corePortRetryCount         = 4
-	maxConcurrentCoreTests     = 3
+	maxConcurrentCoreTests     = 8
 	speedTestHost              = "speed.cloudflare.com"
 	speedTestPath              = "/__down"
 	speedFallbackQueryKey      = "vless_eevee_retry"

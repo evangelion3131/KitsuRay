@@ -965,6 +965,9 @@ func TestPortCollisionRetriesOnDifferentPort(t *testing.T) {
 
 func TestSpeedMeasurementSemaphoreLimitsConcurrency(t *testing.T) {
 	capacity := cap(coreMeasurementSlots)
+	if capacity != 8 {
+		t.Fatalf("core-test concurrency = %d, want 8", capacity)
+	}
 	for i := 0; i < capacity; i++ {
 		if err := acquireCoreMeasurement(context.Background()); err != nil {
 			t.Fatal(err)

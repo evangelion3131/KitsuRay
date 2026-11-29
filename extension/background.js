@@ -4,6 +4,7 @@
 
 import { fetchSubscription, isSubscriptionUrl } from "./subscription.js";
 import { parseProxyLink } from "./vless.js";
+import { saveTheme as persistTheme } from "./themes/registry.js";
 import {
   loadAll, mutate, withLock, migrate, createSub, hostName, sanitizeSettings,
   serverKey, looseKey, pingId, findServer, serverMetadata, subName
@@ -16,6 +17,7 @@ const TICK_MINUTES = 15;            // как часто проверяем, н�
 const RETRY_MS = 15 * 60 * 1000;    // после неудачи повторяем не чаще
 const LATENCY_TIMEOUT_MS = 20000;
 const SPEED_HELPER_TIMEOUT_MS = 360000;
+const MAX_CONCURRENT_MEASUREMENTS = 8;
 
 let nativePort = null; // держит service worker живым, пока соединение открыто (Chrome 116+)
 let pending = new Map(); // id -> resolve
@@ -488,14 +490,13 @@ async function ensureAlarm() {
   if (!alarm) chrome.alarms.create(ALARM, { delayInMinutes: 1, periodInMinutes: TICK_MINUTES });
 }
 
-// ---------- очередь замеров пинга ----------
+// ---------- очередь замеров ----------
 // Замеры идут в фоне: popup можно закрыть, результаты лежат в storage.session.
 
 let pingsP = null;
 let speedsP = null;
 let measurementQueue = [];
-let measurementLoopRunning = false;
-let activeMeasurement = null;
+const activeMeasurements = new Map();
 const cancelledMeasurements = new Set();
 
 function getPings() {
@@ -525,14 +526,25 @@ function resetUnfinishedTests(state) {
 const savePings = (p) => chrome.storage.session.set({ pings: p });
 const saveSpeeds = (s) => chrome.storage.session.set({ speeds: s });
 
+function measurementKey(kind, ref) {
+  return `${kind}:${pingId(ref)}`;
+}
+
+function hasPendingMeasurements(kind) {
+  return measurementQueue.some((item) => item.kind === kind) ||
+    [...activeMeasurements.values()].some((item) => item.kind === kind);
+}
+
 async function enqueueMeasurements(kind, refs) {
   const state = kind === "speed" ? await getSpeeds() : await getPings();
   let added = false;
   for (const ref of refs) {
     const id = pingId(ref);
+    const key = measurementKey(kind, ref);
     if (
       state.results[id]?.state === "measuring" ||
-      measurementQueue.some((item) => item.kind === kind && pingId(item.ref) === id)
+      activeMeasurements.has(key) ||
+      measurementQueue.some((item) => measurementKey(item.kind, item.ref) === key)
     ) continue;
     measurementQueue.push({ kind, ref });
     state.results[id] = { state: "queued" };
@@ -541,7 +553,7 @@ async function enqueueMeasurements(kind, refs) {
   if (!added) return;
   state.running = true;
   await saveMeasurementState(kind, state);
-  if (!measurementLoopRunning) runMeasurementLoop();
+  pumpMeasurementQueue();
 }
 
 async function saveMeasurementState(kind, state) {
@@ -552,76 +564,82 @@ async function getMeasurementState(kind) {
   return kind === "speed" ? getSpeeds() : getPings();
 }
 
-async function runMeasurementLoop() {
-  measurementLoopRunning = true;
-  try {
-    while (measurementQueue.length) {
-      const { kind, ref } = measurementQueue.shift();
-      activeMeasurement = { kind, ref };
-      const id = pingId(ref);
-      const state = await getMeasurementState(kind);
-      const currentData = await loadAll();
-      const server = findServer(currentData, ref);
-      if (!server) {
-        delete state.results[id];
-        activeMeasurement = null;
-        state.running = measurementQueue.some((item) => item.kind === kind);
-        await saveMeasurementState(kind, state);
-        continue;
-      }
-      state.results[id] = { state: "measuring" };
-      await saveMeasurementState(kind, state);
+function pumpMeasurementQueue() {
+  while (activeMeasurements.size < MAX_CONCURRENT_MEASUREMENTS && measurementQueue.length) {
+    const item = measurementQueue.shift();
+    activeMeasurements.set(measurementKey(item.kind, item.ref), item);
+    runMeasurement(item);
+  }
+}
 
-      const payload = {
-        core: currentData.settings.core,
-        ...(server.kind === "config"
-          ? { config: server.config, server: serverMetadata(server) }
-          : { link: server.raw }),
-        ...(kind === "speed"
-          ? {
-              speedTestMB: currentData.settings.speedTestMB,
-              speedTimeoutSeconds: currentData.settings.speedTimeoutSeconds,
-              speedTestWorkers: currentData.settings.speedTestWorkers
+async function runMeasurement({ kind, ref }) {
+  const id = pingId(ref);
+  const key = measurementKey(kind, ref);
+  let state;
+  try {
+    state = await getMeasurementState(kind);
+    const currentData = await loadAll();
+    const server = findServer(currentData, ref);
+    if (!server) {
+      delete state.results[id];
+      return;
+    }
+
+    state.results[id] = { state: "measuring" };
+    await saveMeasurementState(kind, state);
+
+    const payload = {
+      core: currentData.settings.core,
+      ...(server.kind === "config"
+        ? { config: server.config, server: serverMetadata(server) }
+        : { link: server.raw }),
+      ...(kind === "speed"
+        ? {
+            speedTestMB: currentData.settings.speedTestMB,
+            speedTimeoutSeconds: currentData.settings.speedTimeoutSeconds,
+            speedTestWorkers: currentData.settings.speedTestWorkers
+          }
+        : {})
+    };
+    const timeoutMs = kind === "speed"
+      ? SPEED_HELPER_TIMEOUT_MS
+      : LATENCY_TIMEOUT_MS;
+    const res = await callHelper(
+      kind === "speed" ? "speed" : "latency",
+      payload,
+      timeoutMs
+    );
+    if (cancelledMeasurements.delete(key)) {
+      delete state.results[id];
+    } else {
+      state.results[id] = kind === "speed"
+        ? res.ok && Number.isFinite(res.speedMbps) && res.speedMbps > 0
+          ? { state: "done", mbps: res.speedMbps, at: Date.now() }
+          : {
+              state: "error",
+              status: res.speedStatus || "",
+              category: res.speedCategory || "",
+              err: res.speedReason || res.error || "нет ответа"
             }
-          : {})
-      };
-      const timeoutMs = kind === "speed"
-        ? SPEED_HELPER_TIMEOUT_MS
-        : LATENCY_TIMEOUT_MS;
-      const res = await callHelper(
-        kind === "speed" ? "speed" : "latency",
-        payload,
-        timeoutMs
-      );
-      activeMeasurement = null;
-      if (cancelledMeasurements.delete(id)) {
-        delete state.results[id];
-      } else {
-        state.results[id] = kind === "speed"
-          ? res.ok && Number.isFinite(res.speedMbps) && res.speedMbps > 0
-            ? { state: "done", mbps: res.speedMbps, at: Date.now() }
-            : {
-                state: "error",
-                status: res.speedStatus || "",
-                category: res.speedCategory || "",
-                err: res.speedReason || res.error || "нет ответа"
-              }
-          : res.ok && typeof res.ms === "number"
-            ? { state: "done", ms: Math.round(res.ms), at: Date.now() }
-            : { state: "error", err: res.error || "нет ответа" };
-      }
-      state.running = measurementQueue.some((item) => item.kind === kind);
-      await saveMeasurementState(kind, state);
+        : res.ok && typeof res.ms === "number"
+          ? { state: "done", ms: Math.round(res.ms), at: Date.now() }
+          : { state: "error", err: res.error || "нет ответа" };
+    }
+  } catch (error) {
+    state ||= await getMeasurementState(kind);
+    if (cancelledMeasurements.delete(key)) {
+      delete state.results[id];
+    } else {
+      state.results[id] = kind === "speed"
+        ? { state: "error", category: "core_failed", err: error?.message || String(error) }
+        : { state: "error", err: error?.message || String(error) };
     }
   } finally {
-    activeMeasurement = null;
-    measurementLoopRunning = false;
-    for (const kind of ["ping", "speed"]) {
-      const state = await getMeasurementState(kind);
-      state.running = measurementQueue.some((item) => item.kind === kind);
-      await saveMeasurementState(kind, state);
-    }
-    if (measurementQueue.length && !measurementLoopRunning) runMeasurementLoop();
+    activeMeasurements.delete(key);
+    state ||= await getMeasurementState(kind);
+    state.running = hasPendingMeasurements(kind);
+    await saveMeasurementState(kind, state);
+    pumpMeasurementQueue();
   }
 }
 
@@ -632,11 +650,13 @@ async function stopMeasurements(kind) {
     delete state.results[pingId(item.ref)];
     return false;
   });
-  const activeId = activeMeasurement?.kind === kind ? pingId(activeMeasurement.ref) : "";
-  if (activeId && kind === "speed") cancelledMeasurements.add(activeId);
-  state.running = activeMeasurement?.kind === kind || measurementQueue.some((item) => item.kind === kind);
+  const active = [...activeMeasurements.values()].filter((item) => item.kind === kind);
+  for (const item of active) {
+    cancelledMeasurements.add(measurementKey(item.kind, item.ref));
+  }
+  state.running = hasPendingMeasurements(kind);
   await saveMeasurementState(kind, state);
-  if (activeId && kind === "speed") await callHelper("cancelSpeed", {}, 5000);
+  if (active.length && kind === "speed") await callHelper("cancelSpeed", {}, 5000);
 }
 
 // ---------- резервная копия и сброс ----------
@@ -822,6 +842,12 @@ async function handleMessage(req) {
         error: helper.error || ""
       };
     }
+    case "persistTheme": {
+      const theme = await persistTheme(req.theme);
+      return { ok: true, theme };
+    }
+    case "saveTheme":
+      return callHelper("uiTheme", { themeName: req.theme?.name, themeMode: req.theme?.mode }, 4000);
     case "addSub":
       return addSub(req.url);
     case "refreshSub":
