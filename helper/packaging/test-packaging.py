@@ -340,9 +340,9 @@ for endpoint in ("/api/status", "/api/check", "/api/apply", "/api/events", "/api
         fail(f"updater UI API is missing {endpoint}")
 if "/api/settings" in updater_ui_source or "/api/pick-folder" in updater_ui_source:
     fail("updater UI still exposes removed extension settings endpoints")
-updater_main = (ROOT / "helper/updater/main.go").read_text()
-if 'flags.String("extension-dir"' not in updater_main or "is ignored" not in updater_main:
-    fail("updater must accept and warn about the deprecated --extension-dir flag")
+updater_ui_source = (ROOT / "helper/updater/ui.go").read_text()
+if 'flags.String("extension-dir"' not in updater_ui_source or "is ignored" not in updater_ui_source:
+    fail("updater UI must warn that the deprecated --extension-dir flag is ignored")
 if 'components["extension"] = extension_version' not in workflow or \
         'extension_version = json.loads(Path("extension/manifest.json").read_text())["version"]' not in workflow:
     fail("release manifest must include the extension version from extension/manifest.json")

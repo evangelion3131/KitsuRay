@@ -156,6 +156,9 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 		}
 		return exitInstall
 	}
+	if *extensionDir != "" {
+		fmt.Fprintln(stderr, "--extension-dir is ignored by the UI command; use the updater CLI to configure unpacked extension updates.")
+	}
 	if *directory == "" {
 		fmt.Fprintln(stderr, "--dir is required")
 		return exitInstall
@@ -200,14 +203,6 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	if configErr != nil {
 		fmt.Fprintln(stderr, configErr)
 		return exitInstall
-	}
-	if *extensionDir != "" {
-		config.UseUnpackedExtension = true
-		config.UnpackedExtensionDir = *extensionDir
-		if err := saveUpdaterConfig(resolvedConfigDir, config); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitInstall
-		}
 	}
 	options := operationOptions{
 		Directory:            resolvedDirectory,
