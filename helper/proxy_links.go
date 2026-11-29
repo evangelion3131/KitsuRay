@@ -494,8 +494,14 @@ func buildSingBoxXrayProfile(raw json.RawMessage, selected *serverMetadata, port
 		}
 		protocol := stringValue(source["protocol"])
 		switch protocol {
-		case "dns", "freedom", "blackhole", "loopback":
+		case "dns", "freedom", "loopback":
 			continue
+		case "blackhole":
+			tag := strings.TrimSpace(stringValue(source["tag"]))
+			if tag == "" {
+				tag = fmt.Sprintf("block-%d", len(outbounds)+1)
+			}
+			outbounds = append(outbounds, map[string]any{"type": "block", "tag": tag})
 		case "hysteria":
 			settings, _ := source["settings"].(map[string]any)
 			stream, _ := source["streamSettings"].(map[string]any)
@@ -562,11 +568,17 @@ func buildSingBoxXrayProfile(raw json.RawMessage, selected *serverMetadata, port
 			return nil, fmt.Errorf("готовый профиль Xray содержит outbound %q, который пока не поддерживается конвертером sing-box", protocol)
 		}
 	}
-	if len(outbounds) == 0 {
+	if len(tags) == 0 {
 		return nil, fmt.Errorf("готовый профиль Xray не содержит поддерживаемых VLESS или Hysteria v2 outbound")
 	}
-	if len(outbounds) == 1 {
-		outbounds[0].(map[string]any)["tag"] = "proxy"
+	if len(tags) == 1 {
+		for _, value := range outbounds {
+			outbound, _ := value.(map[string]any)
+			if outbound != nil && stringValue(outbound["tag"]) == tags[0] {
+				outbound["tag"] = "proxy"
+				break
+			}
+		}
 	} else {
 		outbounds = append(outbounds, map[string]any{
 			"type": "urltest", "tag": "proxy", "outbounds": tags,
@@ -782,6 +794,7 @@ func buildSingBoxVLESSTransport(stream map[string]any) (map[string]any, error) {
 	}
 }
 
+// This allowlist is verified with the sing-box 1.13.0.h5 config decoder.
 func buildSingBoxXHTTPTransport(settings map[string]any) (map[string]any, error) {
 	transport := map[string]any{"type": "xhttp"}
 	for _, key := range []string{"path", "host", "mode"} {
@@ -813,7 +826,14 @@ func buildSingBoxXHTTPTransport(settings map[string]any) (map[string]any, error)
 		return nil, err
 	}
 	for key, value := range extra {
-		transport[key] = value
+		switch key {
+		case "scMaxEachPostBytes", "noGRPCHeader":
+			transport[key] = value
+		case "seqKey":
+			return nil, fmt.Errorf("sing-box не поддерживает XHTTP extra field %q", key)
+		default:
+			return nil, fmt.Errorf("sing-box не поддерживает XHTTP extra field %q", key)
+		}
 	}
 	return transport, nil
 }

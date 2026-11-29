@@ -30,7 +30,7 @@ func TestCoreAdaptersBuildConfigsFromVLESSLinks(t *testing.T) {
 		core     string
 		contains []string
 	}{
-		{core: "xray", contains: []string{`"protocol": "socks"`, `"port": 1080`, `"network": "ws"`}},
+		{core: "xray", contains: []string{`"protocol": "socks"`, `"auth": "noauth"`, `"port": 1080`, `"network": "ws"`}},
 		{core: "sing-box", contains: []string{`"type": "socks"`, `"listen_port": 1080`, `"type": "vless"`, `"public_key": "public-key"`}},
 		{core: "mihomo", contains: []string{"socks-port: 1080", "type: vless", "public-key: \"public-key\"", "ws-opts:"}},
 	}
@@ -65,6 +65,26 @@ func TestSingBoxPassesDataDirectoryToCore(t *testing.T) {
 	want := []string{"run", "-D", "state-dir", "-c", "config.json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sing-box args = %v, want %v", got, want)
+	}
+}
+
+func TestCoreAdaptersUseNativeConfigCheckCommands(t *testing.T) {
+	tests := []struct {
+		adapter coreAdapter
+		want    []string
+	}{
+		{xrayAdapter{}, []string{"run", "-test", "-c", "config.json"}},
+		{singBoxAdapter{}, []string{"check", "-D", "state-dir", "-c", "config.json"}},
+		{mihomoAdapter{}, []string{"-t", "-d", "state-dir", "-f", "config.yaml"}},
+	}
+	for _, test := range tests {
+		path := "config.json"
+		if test.adapter.Name() == "mihomo" {
+			path = "config.yaml"
+		}
+		if got := test.adapter.CheckArgs(path, "state-dir"); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s check args = %v, want %v", test.adapter.Name(), got, test.want)
+		}
 	}
 }
 
@@ -161,6 +181,29 @@ func TestCoreAdaptersUseXrayXHTTPVariantForSelectedNode(t *testing.T) {
 	if strings.Contains(string(config), "not-selected") {
 		t.Fatalf("Mihomo config contains an unselected node:\n%s", config)
 	}
+}
+
+func TestBuildableSpeedAdaptersFallsBackForUnsupportedXHTTPOptions(t *testing.T) {
+	raw := json.RawMessage(`{"outbounds":[{"protocol":"vless","tag":"xhttp","settings":{"vnext":[{"address":"edge.example","port":443,"users":[{"id":"11111111-1111-4111-8111-111111111111","encryption":"none"}]}]},"streamSettings":{"network":"xhttp","xhttpSettings":{"path":"/","extra":{"seqKey":"server-sequence-key"}}}}]}`)
+	prepared, selected, err := prepareSpeedProfile(raw, &serverMetadata{ConfigProfile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapters, err := buildableSpeedAdapters("sing-box", "", prepared, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(adapters) == 0 || adapters[0].Name() != "xray" {
+		t.Fatalf("first fallback core = %v, want xray", adapterNames(adapters))
+	}
+}
+
+func adapterNames(adapters []coreAdapter) []string {
+	names := make([]string, 0, len(adapters))
+	for _, adapter := range adapters {
+		names = append(names, adapter.Name())
+	}
+	return names
 }
 
 func TestMihomoBuildsXHTTPFromVLESSLink(t *testing.T) {

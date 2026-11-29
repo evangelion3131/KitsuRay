@@ -2,15 +2,13 @@ package main
 
 import (
 	"bytes"
-	"crypto/tls"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,10 +73,10 @@ func TestStopCoreDoesNotDeleteNextActiveConfig(t *testing.T) {
 		t.Fatalf("successive configs share path %q", oldConfigPath)
 	}
 
-	oldCmd, oldPort, oldDone, oldPath := coreCmd, corePort, coreDone, coreConfigPath
-	coreCmd, corePort, coreDone, coreConfigPath = nil, 0, nil, oldConfigPath
+	oldCmd, oldPort, oldDone, oldPath, oldRelease := coreCmd, corePort, coreDone, coreConfigPath, corePortRelease
+	coreCmd, corePort, coreDone, coreConfigPath, corePortRelease = nil, 0, nil, oldConfigPath, nil
 	t.Cleanup(func() {
-		coreCmd, corePort, coreDone, coreConfigPath = oldCmd, oldPort, oldDone, oldPath
+		coreCmd, corePort, coreDone, coreConfigPath, corePortRelease = oldCmd, oldPort, oldDone, oldPath, oldRelease
 	})
 
 	stopCore()
@@ -116,7 +114,7 @@ func TestHandleVersion(t *testing.T) {
 }
 
 func TestVersionDoesNotUseRunningDaemon(t *testing.T) {
-	if _, ok := callDaemon(request{Cmd: "version"}); ok {
+	if _, ok := callDaemon(context.Background(), request{Cmd: "version"}); ok {
 		t.Fatal("version request was delegated to the daemon")
 	}
 }
@@ -144,34 +142,6 @@ func TestFetchSubReturnsHeaders(t *testing.T) {
 	}
 }
 
-func TestMeasureHTTPSDownloadReadsBoundedPayload(t *testing.T) {
-	payload := bytes.Repeat([]byte("x"), 64*1024)
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "65536")
-		_, _ = w.Write(payload)
-	}))
-	defer server.Close()
-
-	target, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tlsConfig := server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	conn, err := tls.Dial("tcp", target.Host, tlsConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-
-	mbps, err := measureHTTPSDownload(conn, target.Host, "/download", len(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mbps <= 0 || math.IsInf(mbps, 0) || math.IsNaN(mbps) {
-		t.Fatalf("measured speed = %v Mbps, want a finite positive value", mbps)
-	}
-}
-
 func TestNormalizeSpeedTestOptions(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -180,11 +150,15 @@ func TestNormalizeSpeedTestOptions(t *testing.T) {
 		wantSizeMB  int
 		wantTimeout time.Duration
 	}{
-		{name: "defaults", wantSizeMB: 1, wantTimeout: 3 * time.Second},
-		{name: "custom values", sizeMB: 10, timeoutSecs: 5, wantSizeMB: 10, wantTimeout: 5 * time.Second},
-		{name: "largest size", sizeMB: 50, timeoutSecs: 10, wantSizeMB: 50, wantTimeout: 10 * time.Second},
-		{name: "invalid size uses default", sizeMB: 20, timeoutSecs: 5, wantSizeMB: 1, wantTimeout: 5 * time.Second},
-		{name: "invalid timeout uses default", sizeMB: 5, timeoutSecs: 4, wantSizeMB: 5, wantTimeout: 3 * time.Second},
+		{name: "defaults", wantSizeMB: 1, wantTimeout: 15 * time.Second},
+		{name: "one second timeout", sizeMB: 10, timeoutSecs: 1, wantSizeMB: 10, wantTimeout: time.Second},
+		{name: "two second timeout", sizeMB: 10, timeoutSecs: 2, wantSizeMB: 10, wantTimeout: 2 * time.Second},
+		{name: "three second timeout", sizeMB: 10, timeoutSecs: 3, wantSizeMB: 10, wantTimeout: 3 * time.Second},
+		{name: "five second timeout", sizeMB: 50, timeoutSecs: 5, wantSizeMB: 50, wantTimeout: 5 * time.Second},
+		{name: "invalid size uses default", sizeMB: 20, timeoutSecs: 3, wantSizeMB: 1, wantTimeout: 3 * time.Second},
+		{name: "existing ten second timeout", sizeMB: 5, timeoutSecs: 10, wantSizeMB: 5, wantTimeout: 10 * time.Second},
+		{name: "existing twenty second timeout", sizeMB: 5, timeoutSecs: 20, wantSizeMB: 5, wantTimeout: 20 * time.Second},
+		{name: "invalid timeout uses default", sizeMB: 5, timeoutSecs: 25, wantSizeMB: 5, wantTimeout: 15 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,6 +166,46 @@ func TestNormalizeSpeedTestOptions(t *testing.T) {
 			if gotSizeMB != tt.wantSizeMB || gotTimeout != tt.wantTimeout {
 				t.Fatalf("normalizeSpeedTestOptions() = (%d, %s), want (%d, %s)",
 					gotSizeMB, gotTimeout, tt.wantSizeMB, tt.wantTimeout)
+			}
+		})
+	}
+}
+
+func TestNormalizeSpeedTestWorkers(t *testing.T) {
+	tests := []struct {
+		workers int
+		want    int
+	}{
+		{workers: 0, want: 4},
+		{workers: 1, want: 1},
+		{workers: 4, want: 4},
+		{workers: 8, want: 8},
+		{workers: 9, want: 4},
+	}
+	for _, test := range tests {
+		if got := normalizeSpeedTestWorkers(test.workers); got != test.want {
+			t.Errorf("normalizeSpeedTestWorkers(%d) = %d, want %d", test.workers, got, test.want)
+		}
+	}
+}
+
+func TestSpeedRequestWorkerSettingIsBackwardCompatible(t *testing.T) {
+	tests := []struct {
+		name        string
+		payload     string
+		wantWorkers int
+	}{
+		{name: "older extension omits workers", payload: `{"cmd":"speed","speedTimeoutSeconds":3}`, wantWorkers: 4},
+		{name: "new extension selects eight workers", payload: `{"cmd":"speed","speedTestWorkers":8}`, wantWorkers: 8},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var req request
+			if err := json.Unmarshal([]byte(test.payload), &req); err != nil {
+				t.Fatal(err)
+			}
+			if got := normalizeSpeedTestWorkers(req.SpeedTestWorkers); got != test.wantWorkers {
+				t.Fatalf("normalized workers = %d, want %d", got, test.wantWorkers)
 			}
 		})
 	}
@@ -258,14 +272,14 @@ func TestDaemonRejectsSecondListener(t *testing.T) {
 }
 
 func TestStopKeepsSharedTunnelUntilLastClientDisconnects(t *testing.T) {
-	oldPort, oldCmd, oldDone := corePort, coreCmd, coreDone
+	oldPort, oldCmd, oldDone, oldRelease := corePort, coreCmd, coreDone, corePortRelease
 	oldClients, oldServer, oldKey := activeClients, activeServer, activeKey
 	t.Cleanup(func() {
-		corePort, coreCmd, coreDone = oldPort, oldCmd, oldDone
+		corePort, coreCmd, coreDone, corePortRelease = oldPort, oldCmd, oldDone, oldRelease
 		activeClients, activeServer, activeKey = oldClients, oldServer, oldKey
 	})
 
-	coreCmd, coreDone = nil, nil
+	coreCmd, coreDone, corePortRelease = nil, nil, nil
 	corePort = 1080
 	activeClients = map[string]time.Time{
 		"profile-a": time.Now(),

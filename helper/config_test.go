@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,67 @@ func TestAdoptConfigSelectsRequestedServer(t *testing.T) {
 	}
 	if directRule["outboundTag"] != "direct" {
 		t.Fatalf("direct routing target changed: %v", directRule["outboundTag"])
+	}
+}
+
+func TestMinimalSpeedProfileKeepsOnlySelectedNodeAndServiceOutbounds(t *testing.T) {
+	raw := []byte(`{
+		"outbounds": [
+			{"tag":"proxy-a","protocol":"vless","settings":{"vnext":[
+				{"address":"a.example","port":443,"users":[{"id":"11111111-1111-4111-8111-111111111111"}]},
+				{"address":"a2.example","port":443,"users":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}]}
+			]}},
+			{"tag":"proxy-b","protocol":"vless","settings":{"vnext":[
+				{"address":"b.example","port":443,"users":[{"id":"22222222-2222-4222-8222-222222222222"}]}
+			]}},
+			{"tag":"direct","protocol":"freedom","settings":{}},
+			{"tag":"block","protocol":"blackhole","settings":{}}
+		],
+		"routing":{"rules":[{"type":"field","outboundTag":"proxy-a"}]}
+	}`)
+	outboundIndex, nodeIndex := 1, 0
+	minimal, selected, err := minimalSpeedProfile(raw, &serverMetadata{
+		OutboundIndex: &outboundIndex,
+		NodeIndex:     &nodeIndex,
+		NodeKey:       "vnext",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(minimal, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	outbounds := decoded["outbounds"].([]any)
+	if len(outbounds) != 3 {
+		t.Fatalf("minimal outbound count = %d, want selected + direct + block", len(outbounds))
+	}
+	selectedOutbound := outbounds[0].(map[string]any)
+	settings := selectedOutbound["settings"].(map[string]any)
+	nodes := settings["vnext"].([]any)
+	if len(nodes) != 1 || nodes[0].(map[string]any)["address"] != "b.example" {
+		t.Fatalf("selected outbound nodes = %v, want only b.example", nodes)
+	}
+	if _, exists := decoded["routing"]; exists {
+		t.Fatal("speed-test profile retained routing rules for removed outbounds")
+	}
+	if selected.ConfigProfile || selected.OutboundIndex == nil || *selected.OutboundIndex != 0 {
+		t.Fatalf("selected metadata not normalized: %+v", selected)
+	}
+	for _, name := range []string{"xray", "sing-box", "mihomo"} {
+		adapter, err := getCoreAdapter(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := adapter.BuildConfig("", minimal, selected, 1080)
+		if err != nil {
+			t.Fatalf("%s could not build minimal speed config: %v", name, err)
+		}
+		if strings.Contains(string(config), "a.example") ||
+			strings.Contains(string(config), "a2.example") ||
+			strings.Contains(string(config), "proxy-a") {
+			t.Errorf("%s speed config contains an unselected server:\n%s", name, config)
+		}
 	}
 }
 

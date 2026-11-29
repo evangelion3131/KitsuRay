@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -43,6 +42,7 @@ type request struct {
 	Server              *serverMetadata `json:"server,omitempty"`
 	SpeedTestMB         int             `json:"speedTestMB,omitempty"`
 	SpeedTimeoutSeconds int             `json:"speedTimeoutSeconds,omitempty"`
+	SpeedTestWorkers    int             `json:"speedTestWorkers,omitempty"`
 }
 
 type serverMetadata struct {
@@ -71,22 +71,27 @@ type response struct {
 	Headers         http.Header     `json:"headers,omitempty"`
 	MS              int             `json:"ms,omitempty"` // задержка через туннель, мс (latency)
 	SpeedMbps       float64         `json:"speedMbps,omitempty"`
+	SpeedStatus     string          `json:"speedStatus,omitempty"`
+	SpeedCategory   string          `json:"speedCategory,omitempty"`
+	SpeedReason     string          `json:"speedReason,omitempty"`
 }
 
 var appVersion = "dev"
 
 var (
-	coreCmd        *exec.Cmd
-	corePort       int
-	coreDone       chan struct{} // закрывается, когда cmd.Wait() для coreCmd завершился
-	coreConfigPath string
-	handleMu       sync.Mutex
-	activeClients  = make(map[string]time.Time)
-	activeServer   *serverMetadata
-	activeKey      string
+	coreCmd         *exec.Cmd
+	corePort        int
+	corePortRelease func()
+	coreDone        chan struct{} // закрывается, когда cmd.Wait() для coreCmd завершился
+	coreConfigPath  string
+	handleMu        sync.Mutex
+	activeClients   = make(map[string]time.Time)
+	activeServer    *serverMetadata
+	activeKey       string
 )
 
 func main() {
+	initSpeedDebugLogging()
 	if err := cleanupOldExecutable(); err != nil {
 		fmt.Fprintln(os.Stderr, "cleanup previous helper binary:", err)
 	}
@@ -122,13 +127,15 @@ func main() {
 	var usingDaemon atomic.Bool
 	var localCoreUsed atomic.Bool
 	var requests sync.WaitGroup
+	connectionContext, cancelConnection := context.WithCancel(context.Background())
 	for {
 		req, err := readMessage(os.Stdin)
 		if err != nil {
 			if err == io.EOF {
+				cancelConnection()
 				requests.Wait()
 				if usingDaemon.Load() {
-					_, _ = callDaemon(request{Cmd: "release", ClientID: clientID})
+					_, _ = callDaemon(context.Background(), request{Cmd: "release", ClientID: clientID})
 				}
 				if localCoreUsed.Load() {
 					stopCore()
@@ -142,11 +149,11 @@ func main() {
 			requests.Add(1)
 			go func(req request) {
 				defer requests.Done()
-				resp, ok := callDaemon(req)
+				resp, ok := callDaemon(connectionContext, req)
 				if ok {
 					usingDaemon.Store(true)
 				} else {
-					resp = handle(req)
+					resp = handleContext(connectionContext, req)
 					if req.Cmd == "start" && resp.OK {
 						localCoreUsed.Store(true)
 					}
@@ -155,11 +162,11 @@ func main() {
 			}(req)
 			continue
 		}
-		resp, ok := callDaemon(req)
+		resp, ok := callDaemon(connectionContext, req)
 		if ok {
 			usingDaemon.Store(true)
 		} else {
-			resp = handle(req)
+			resp = handleContext(connectionContext, req)
 		}
 		writeMessage(os.Stdout, resp)
 	}
@@ -184,7 +191,7 @@ func daemonTimeout(cmd string) time.Duration {
 	case "latency":
 		return 30 * time.Second
 	case "speed":
-		return 45 * time.Second
+		return 360 * time.Second
 	default:
 		return 20 * time.Second
 	}
@@ -198,7 +205,7 @@ func newClientID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-func callDaemon(req request) (response, bool) {
+func callDaemon(ctx context.Context, req request) (response, bool) {
 	if req.Cmd == "version" {
 		return response{}, false
 	}
@@ -207,7 +214,7 @@ func callDaemon(req request) (response, bool) {
 		return response{}, false
 	}
 	client := &http.Client{Timeout: daemonTimeout(req.Cmd)}
-	httpReq, err := http.NewRequest(http.MethodPost, "http://"+workerAddress+"/api", bytes.NewReader(data))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+workerAddress+"/api", bytes.NewReader(data))
 	if err != nil {
 		return response{}, false
 	}
@@ -244,7 +251,7 @@ func runDaemon() error {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(handle(req))
+		_ = json.NewEncoder(w).Encode(handleContext(r.Context(), req))
 	})
 	mux.HandleFunc("/extension/version", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -266,7 +273,11 @@ func runDaemon() error {
 	return server.Serve(listener)
 }
 
-func handle(req request) (result response) {
+func handle(req request) response {
+	return handleContext(context.Background(), req)
+}
+
+func handleContext(ctx context.Context, req request) (result response) {
 	defer func() {
 		result.ProtocolVersion = 1
 	}()
@@ -291,11 +302,22 @@ func handle(req request) (result response) {
 		}
 		return response{ID: req.ID, OK: true, MS: ms}
 	case "speed":
-		mbps, err := measureSpeed(req.Core, req.Link, req.Config, req.Server, req.SpeedTestMB, req.SpeedTimeoutSeconds)
-		if err != nil {
-			return response{ID: req.ID, OK: false, Error: err.Error()}
+		speedContext, cancel := context.WithCancel(ctx)
+		unregister := registerSpeedTest(req.ClientID, req.ID, cancel)
+		defer func() {
+			cancel()
+			unregister()
+		}()
+		speed := measureSpeed(speedContext, req.Core, req.Link, req.Config, req.Server,
+			req.SpeedTestMB, req.SpeedTimeoutSeconds, req.SpeedTestWorkers)
+		return response{
+			ID: req.ID, OK: speed.Status == "ok", SpeedMbps: speed.Mbps,
+			SpeedStatus: speed.Status, SpeedCategory: speed.Category,
+			SpeedReason: speed.Reason, Error: speed.Reason,
 		}
-		return response{ID: req.ID, OK: true, SpeedMbps: mbps}
+	case "cancelSpeed":
+		cancelSpeedTests(req.ClientID)
+		return response{ID: req.ID, OK: true}
 	case "extensionVersion":
 		if err := recordExtensionVersion(req.Version); err != nil {
 			return response{ID: req.ID, OK: false, Error: err.Error()}
@@ -527,92 +549,6 @@ func measureLatency(core, link string, raw json.RawMessage, selected *serverMeta
 	return socks5Get(port, "cp.cloudflare.com", 80, "/generate_204", 6*time.Second)
 }
 
-const (
-	defaultSpeedTestMB         = 1
-	defaultSpeedTimeoutSeconds = 3
-)
-
-func normalizeSpeedTestOptions(sizeMB, timeoutSeconds int) (int, time.Duration) {
-	switch sizeMB {
-	case 1, 5, 10, 50:
-	default:
-		sizeMB = defaultSpeedTestMB
-	}
-	switch timeoutSeconds {
-	case 1, 2, 3, 5, 10:
-	default:
-		timeoutSeconds = defaultSpeedTimeoutSeconds
-	}
-	return sizeMB, time.Duration(timeoutSeconds) * time.Second
-}
-
-func measureSpeed(core, link string, raw json.RawMessage, selected *serverMetadata, sizeMB, timeoutSeconds int) (float64, error) {
-	sizeMB, timeout := normalizeSpeedTestOptions(sizeMB, timeoutSeconds)
-	port, cleanup, err := startTestProxy(core, link, raw, selected, "speed")
-	if err != nil {
-		return 0, err
-	}
-	defer cleanup()
-	sizeBytes := sizeMB * 1024 * 1024
-	return socks5Download(port, "speed.cloudflare.com", fmt.Sprintf("/__down?bytes=%d", sizeBytes), sizeBytes, timeout)
-}
-
-func startTestProxy(core, link string, raw json.RawMessage, selected *serverMetadata, purpose string) (int, func(), error) {
-	adapter, err := getCoreAdapter(core)
-	if err != nil {
-		return 0, nil, err
-	}
-	port, err := freePort()
-	if err != nil {
-		return 0, nil, err
-	}
-	dir, err := workDir()
-	if err != nil {
-		return 0, nil, err
-	}
-	cfgPath, err := writeCoreConfig(adapter, link, raw, selected, port, dir, fmt.Sprintf("%s-%d", purpose, port))
-	if err != nil {
-		return 0, nil, fmt.Errorf("конфиг: %w", err)
-	}
-	cmd, coreLog, err := startCoreProcess(adapter, cfgPath, dir)
-	if err != nil {
-		_ = os.Remove(cfgPath)
-		return 0, nil, err
-	}
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-
-	// Ждём, пока SOCKS-порт поднимется (до 4 секунд), или ядро упадёт.
-	deadline := time.Now().Add(4 * time.Second)
-	for {
-		conn, derr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
-		if derr == nil {
-			conn.Close()
-			break
-		}
-		select {
-		case <-done:
-			_ = os.Remove(cfgPath)
-			return 0, nil, fmt.Errorf("%s не запустился: %s", adapter.Name(), shortTail(coreLog))
-		default:
-		}
-		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			<-done
-			_ = os.Remove(cfgPath)
-			return 0, nil, fmt.Errorf("%s не поднялся за отведённое время", adapter.Name())
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	cleanup := func() {
-		_ = cmd.Process.Kill()
-		<-done
-		_ = os.Remove(cfgPath)
-	}
-	return port, cleanup, nil
-}
-
 // socks5Get открывает соединение к локальному SOCKS5 (без аутентификации),
 // делает CONNECT к host:port и HTTP GET, возвращая время round-trip до первой
 // строки ответа. Только стандартная библиотека — без x/net/proxy.
@@ -642,54 +578,6 @@ func socks5Get(socksPort int, host string, port int, path string, timeout time.D
 		return 0, fmt.Errorf("эндпоинт вернул %d", code)
 	}
 	return int(elapsed.Milliseconds()), nil
-}
-
-func socks5Download(socksPort int, host, path string, maxBytes int, timeout time.Duration) (float64, error) {
-	conn, _, err := socks5Connect(socksPort, host, 443, timeout)
-	if err != nil {
-		return 0, err
-	}
-	defer conn.Close()
-
-	tlsConn := tls.Client(conn, &tls.Config{
-		ServerName: host,
-		MinVersion: tls.VersionTLS12,
-	})
-	if err := tlsConn.Handshake(); err != nil {
-		return 0, fmt.Errorf("TLS: %w", err)
-	}
-	return measureHTTPSDownload(tlsConn, host, path, maxBytes)
-}
-
-func measureHTTPSDownload(conn net.Conn, host, path string, maxBytes int) (float64, error) {
-	request := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: vless-eevee\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n", path, host)
-	if _, err := io.WriteString(conn, request); err != nil {
-		return 0, err
-	}
-
-	httpRequest, err := http.NewRequest(http.MethodGet, "https://"+host+path, nil)
-	if err != nil {
-		return 0, fmt.Errorf("запрос теста скорости: %w", err)
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), httpRequest)
-	if err != nil {
-		return 0, fmt.Errorf("ошибка ответа теста скорости: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, fmt.Errorf("эндпоинт теста скорости ответил: %s", resp.Status)
-	}
-
-	start := time.Now()
-	n, err := io.CopyN(io.Discard, resp.Body, int64(maxBytes))
-	if err != nil {
-		return 0, fmt.Errorf("загрузка тестовых данных: %w", err)
-	}
-	elapsed := time.Since(start)
-	if n == 0 || elapsed <= 0 {
-		return 0, fmt.Errorf("не удалось измерить скорость")
-	}
-	return float64(n*8) / elapsed.Seconds() / 1_000_000, nil
 }
 
 func socks5Connect(socksPort int, host string, port int, timeout time.Duration) (net.Conn, time.Time, error) {
@@ -750,7 +638,7 @@ func socks5Connect(socksPort int, host string, port int, timeout time.Duration) 
 }
 
 // shortTail — короткий хвост вывода ядра для компактных ошибок (latency).
-func shortTail(log *bytes.Buffer) string {
+func shortTail(log *coreOutputLog) string {
 	s := strings.TrimSpace(log.String())
 	if r := []rune(s); len(r) > 160 {
 		s = "…" + string(r[len(r)-160:])
@@ -768,15 +656,16 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 	if err != nil {
 		return 0, err
 	}
-	preferredPort := corePort
-
-	port := preferredPort
-	if port == 0 {
-		port, err = freePort()
-		if err != nil {
-			return 0, fmt.Errorf("не найден свободный порт: %w", err)
-		}
+	port, releasePort, err := reserveTestPort()
+	if err != nil {
+		return 0, fmt.Errorf("не найден свободный порт: %w", err)
 	}
+	keepPortLease := false
+	defer func() {
+		if !keepPortLease {
+			releasePort()
+		}
+	}()
 	dir, err := workDir()
 	if err != nil {
 		return 0, err
@@ -795,50 +684,37 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 	// cmd.Wait() в фоне: реапит процесс, дописывает вывод в буфер и закрывает
 	// канал. Он — единственный владелец Wait; stopCore ждёт этот канал.
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	var waitErr error
+	go func() { waitErr = cmd.Wait(); close(done) }()
 
-	// Ждём, пока SOCKS-порт начнёт слушаться (до 5 секунд) — или ядро упадёт.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, derr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
-		if derr == nil {
-			conn.Close()
-			coreCmd = cmd
-			corePort = port
-			coreDone = done
-			coreConfigPath = cfgPath
-			return port, nil
-		}
-		// Процесс мог сразу упасть (битый конфиг/ссылка) — не ждём весь таймаут.
+	readyContext, cancelReady := context.WithTimeout(context.Background(), coreReadyTimeout)
+	defer cancelReady()
+	if err := waitForSOCKSReady(readyContext, port, done); err != nil {
 		select {
 		case <-done:
 			_ = os.Remove(cfgPath)
-			return 0, coreStartError(adapter.Name(), coreLog)
+			return 0, coreStartError(adapter.Name(), waitErr, coreLog)
 		default:
 		}
-		time.Sleep(150 * time.Millisecond)
+		_ = terminateCoreProcess(cmd)
+		<-done
+		_ = os.Remove(cfgPath)
+		return 0, fmt.Errorf("%s не поднял локальный SOCKS за %s: %s",
+			adapter.Name(), coreReadyTimeout, shortTail(coreLog))
 	}
-	_ = cmd.Process.Kill()
-	<-done // дождёмся, пока cmd.Wait() допишет буфер, прежде чем читать его
-	_ = os.Remove(cfgPath)
-	return 0, coreStartError(adapter.Name(), coreLog)
-}
 
-func coreStartError(core string, log *bytes.Buffer) error {
-	out := strings.TrimSpace(log.String())
-	if out == "" {
-		return fmt.Errorf("%s не поднялся (ядро ничего не вывело)", core)
-	}
-	const max = 500
-	if r := []rune(out); len(r) > max {
-		out = "…" + string(r[len(r)-max:])
-	}
-	return fmt.Errorf("%s не поднялся:\n%s", core, out)
+	coreCmd = cmd
+	corePort = port
+	corePortRelease = releasePort
+	keepPortLease = true
+	coreDone = done
+	coreConfigPath = cfgPath
+	return port, nil
 }
 
 func stopCore() {
 	if coreCmd != nil && coreCmd.Process != nil {
-		_ = coreCmd.Process.Kill()
+		_ = terminateCoreProcess(coreCmd)
 		if coreDone != nil {
 			<-coreDone
 		}
@@ -846,6 +722,10 @@ func stopCore() {
 	coreCmd = nil
 	corePort = 0
 	coreDone = nil
+	if corePortRelease != nil {
+		corePortRelease()
+		corePortRelease = nil
+	}
 	if coreConfigPath != "" {
 		_ = os.Remove(coreConfigPath)
 		coreConfigPath = ""
@@ -875,15 +755,6 @@ func workDir() (string, error) {
 		return "", fmt.Errorf("создание каталога настроек: %w", err)
 	}
 	return dir, nil
-}
-
-func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
 // --- native messaging framing ---

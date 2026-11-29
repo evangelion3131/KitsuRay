@@ -85,6 +85,97 @@ func xrayOutboundsForCore(raw []byte, selected *serverMetadata) ([]any, error) {
 	return []any{outbounds[0]}, nil
 }
 
+func minimalSpeedProfile(raw []byte, selected *serverMetadata) ([]byte, *serverMetadata, error) {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, nil, fmt.Errorf("не удалось разобрать JSON профиля: %w", err)
+	}
+	outbounds, ok := root["outbounds"].([]any)
+	if !ok || len(outbounds) == 0 {
+		return nil, nil, fmt.Errorf("в профиле нет outbounds")
+	}
+
+	index := -1
+	if selected != nil && selected.OutboundIndex != nil {
+		index = *selected.OutboundIndex
+	} else if selected != nil && !selected.ConfigProfile {
+		index = findSelectedOutbound(outbounds, selected)
+	} else {
+		for i, value := range outbounds {
+			outbound, _ := value.(map[string]any)
+			if outbound != nil && !serviceOutboundProtocols[stringValue(outbound["protocol"])] {
+				index = i
+				break
+			}
+		}
+	}
+	if index < 0 || index >= len(outbounds) {
+		return nil, nil, fmt.Errorf("выбранный сервер отсутствует в профиле")
+	}
+	outbound, ok := outbounds[index].(map[string]any)
+	if !ok || serviceOutboundProtocols[stringValue(outbound["protocol"])] {
+		return nil, nil, fmt.Errorf("выбранный outbound не является прокси-сервером")
+	}
+
+	metadata := serverMetadata{}
+	if selected != nil {
+		metadata = *selected
+	}
+	zero := 0
+	metadata.OutboundIndex = &zero
+	metadata.OutboundTag = stringValue(outbound["tag"])
+	metadata.ConfigProfile = false
+
+	settings, _ := outbound["settings"].(map[string]any)
+	nodeKey := metadata.NodeKey
+	if nodeKey == "" || settings[nodeKey] == nil {
+		switch {
+		case settings["vnext"] != nil:
+			nodeKey = "vnext"
+		case settings["servers"] != nil:
+			nodeKey = "servers"
+		}
+	}
+	if nodeKey != "" {
+		nodes, ok := settings[nodeKey].([]any)
+		if !ok || len(nodes) == 0 {
+			return nil, nil, fmt.Errorf("выбранный outbound не содержит серверов")
+		}
+		nodeIndex := 0
+		if selected != nil && selected.NodeIndex != nil {
+			nodeIndex = *selected.NodeIndex
+		}
+		if nodeIndex < 0 || nodeIndex >= len(nodes) {
+			return nil, nil, fmt.Errorf("выбранный сервер отсутствует в outbound")
+		}
+		settings[nodeKey] = []any{nodes[nodeIndex]}
+		metadata.NodeKey = nodeKey
+		metadata.NodeIndex = &zero
+		if node, ok := nodes[nodeIndex].(map[string]any); ok {
+			metadata.Host = stringValue(node["address"])
+			metadata.Port = intValue(node["port"])
+		}
+	}
+
+	minimalOutbounds := []any{outbound}
+	for _, value := range outbounds {
+		entry, _ := value.(map[string]any)
+		if entry != nil && serviceOutboundProtocols[stringValue(entry["protocol"])] {
+			minimalOutbounds = append(minimalOutbounds, entry)
+		}
+	}
+	root["outbounds"] = minimalOutbounds
+	delete(root, "routing")
+	delete(root, "observatory")
+	delete(root, "burstObservatory")
+
+	config, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil, fmt.Errorf("не удалось собрать минимальный профиль замера: %w", err)
+	}
+	return config, &metadata, nil
+}
+
 var serviceOutboundProtocols = map[string]bool{
 	"freedom":   true,
 	"blackhole": true,
@@ -373,7 +464,7 @@ func buildConfig(link string) (*xrayConfig, error) {
 				"listen":   "127.0.0.1",
 				"port":     0, // заполняется в setInboundPort
 				"protocol": "socks",
-				"settings": map[string]any{"udp": true},
+				"settings": map[string]any{"auth": "noauth", "udp": true},
 			},
 		},
 		"outbounds": []any{

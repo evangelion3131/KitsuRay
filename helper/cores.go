@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type coreAdapter interface {
@@ -18,6 +19,37 @@ type coreAdapter interface {
 	ConfigExtension() string
 	BuildConfig(link string, raw json.RawMessage, selected *serverMetadata, port int) ([]byte, error)
 	CommandArgs(configPath, dataDir string) []string
+	CheckArgs(configPath, dataDir string) []string
+}
+
+type coreOutputLog struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+const maxCoreOutputBytes = 64 * 1024
+
+func (log *coreOutputLog) Write(data []byte) (int, error) {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	if len(data) >= maxCoreOutputBytes {
+		log.buffer.Reset()
+		_, _ = log.buffer.Write(data[len(data)-maxCoreOutputBytes:])
+		return len(data), nil
+	}
+	if overflow := log.buffer.Len() + len(data) - maxCoreOutputBytes; overflow > 0 {
+		remaining := append([]byte(nil), log.buffer.Bytes()[overflow:]...)
+		log.buffer.Reset()
+		_, _ = log.buffer.Write(remaining)
+	}
+	_, _ = log.buffer.Write(data)
+	return len(data), nil
+}
+
+func (log *coreOutputLog) String() string {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	return log.buffer.String()
 }
 
 type xrayAdapter struct{}
@@ -77,6 +109,9 @@ func (xrayAdapter) ConfigExtension() string { return ".json" }
 func (xrayAdapter) CommandArgs(configPath, _ string) []string {
 	return []string{"run", "-c", configPath}
 }
+func (xrayAdapter) CheckArgs(configPath, _ string) []string {
+	return []string{"run", "-test", "-c", configPath}
+}
 
 func (xrayAdapter) BuildConfig(link string, raw json.RawMessage, selected *serverMetadata, port int) ([]byte, error) {
 	var cfg *xrayConfig
@@ -100,6 +135,9 @@ func (singBoxAdapter) BinaryName() string      { return executableName("sing-box
 func (singBoxAdapter) ConfigExtension() string { return ".json" }
 func (singBoxAdapter) CommandArgs(configPath, dataDir string) []string {
 	return []string{"run", "-D", dataDir, "-c", configPath}
+}
+func (singBoxAdapter) CheckArgs(configPath, dataDir string) []string {
+	return []string{"check", "-D", dataDir, "-c", configPath}
 }
 
 func (singBoxAdapter) BuildConfig(link string, raw json.RawMessage, selected *serverMetadata, port int) ([]byte, error) {
@@ -197,6 +235,9 @@ func (mihomoAdapter) BinaryName() string      { return executableName("mihomo") 
 func (mihomoAdapter) ConfigExtension() string { return ".yaml" }
 func (mihomoAdapter) CommandArgs(configPath, dataDir string) []string {
 	return []string{"-d", dataDir, "-f", configPath}
+}
+func (mihomoAdapter) CheckArgs(configPath, dataDir string) []string {
+	return []string{"-t", "-d", dataDir, "-f", configPath}
 }
 
 func (mihomoAdapter) BuildConfig(link string, raw json.RawMessage, selected *serverMetadata, port int) ([]byte, error) {
@@ -400,30 +441,64 @@ func writeCoreConfig(adapter coreAdapter, link string, raw json.RawMessage, sele
 	return configPath, nil
 }
 
-func launchCore(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, error) {
+func coreExecutablePath(adapter coreAdapter) (string, error) {
 	helperPath, err := os.Executable()
 	if err != nil {
-		return nil, fmt.Errorf("не удалось определить каталог helper: %w", err)
+		return "", fmt.Errorf("не удалось определить каталог helper: %w", err)
 	}
 	executable := filepath.Join(filepath.Dir(helperPath), adapter.BinaryName())
 	if _, err := exec.LookPath(executable); err != nil {
-		return nil, fmt.Errorf("не найдено ядро %s рядом с helper'ом (%s)", adapter.Name(), executable)
+		return "", fmt.Errorf("не найдено ядро %s рядом с helper'ом", adapter.Name())
+	}
+	return executable, nil
+}
+
+func validateCoreConfig(adapter coreAdapter, configPath, dataDir string) error {
+	executable, err := coreExecutablePath(adapter)
+	if err != nil {
+		return newSpeedFailure("core_failed", "не найдено выбранное ядро", err)
+	}
+	return validateCoreConfigWithPath(adapter, executable, configPath, dataDir)
+}
+
+func validateCoreConfigWithPath(adapter coreAdapter, executable, configPath, dataDir string) error {
+	args := adapter.CheckArgs(configPath, dataDir)
+	cmd := exec.Command(executable, args...)
+	hideWindow(cmd)
+	output, err := cmd.CombinedOutput()
+	debugSpeedf("core config validation core=%s command=%q config=%s exit=%v output=%q",
+		adapter.Name(), append([]string{executable}, args...), configPath, err, output)
+	if err != nil {
+		return newSpeedFailure("config_invalid", "конфигурация ядра не проходит проверку",
+			fmt.Errorf("%s config check: %w: %s", adapter.Name(), err, stripCoreANSI(string(output))))
+	}
+	return nil
+}
+
+func launchCore(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, error) {
+	executable, err := coreExecutablePath(adapter)
+	if err != nil {
+		return nil, err
 	}
 	cmd := exec.Command(executable, adapter.CommandArgs(configPath, dataDir)...)
 	hideWindow(cmd)
 	return cmd, nil
 }
 
-func startCoreProcess(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, *bytes.Buffer, error) {
+func startCoreProcess(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, *coreOutputLog, error) {
+	if err := validateCoreConfig(adapter, configPath, dataDir); err != nil {
+		return nil, nil, err
+	}
 	cmd, err := launchCore(adapter, configPath, dataDir)
 	if err != nil {
 		return nil, nil, err
 	}
-	var log bytes.Buffer
-	cmd.Stdout = &log
-	cmd.Stderr = &log
+	configureCoreProcess(cmd)
+	log := &coreOutputLog{}
+	cmd.Stdout = log
+	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("запуск %s: %w", adapter.Name(), err)
 	}
-	return cmd, &log, nil
+	return cmd, log, nil
 }
