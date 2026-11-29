@@ -124,7 +124,9 @@ else:
 
 if components is None:
     raise SystemExit("portable archive must contain components.json")
-release_manifest = {"version": version, "components": components}
+release_components = dict(components)
+release_components["extension"] = version
+release_manifest = {"version": version, "components": release_components}
 with open(destination + ".manifest.json", "w", encoding="utf-8") as file:
     json.dump(release_manifest, file, indent=2, ensure_ascii=False)
     file.write("\n")

@@ -316,8 +316,9 @@ if "/api/settings" in updater_ui_source or "/api/pick-folder" in updater_ui_sour
 updater_main = (ROOT / "helper/updater/main.go").read_text()
 if 'flags.String("extension-dir"' not in updater_main or "is ignored" not in updater_main:
     fail("updater must accept and warn about the deprecated --extension-dir flag")
-if "components[\"extension\"]" in workflow or '\"extension\":' in workflow:
-    fail("release manifest must not contain an extension component version")
+if 'components["extension"] = extension_version' not in workflow or \
+        'extension_version = json.loads(Path("extension/manifest.json").read_text())["version"]' not in workflow:
+    fail("release manifest must include the extension version from extension/manifest.json")
 if "vless-eevee.extension.zip" not in workflow:
     fail("CI must continue producing the Chrome Web Store upload ZIP")
 test_release_script = ROOT / "helper/updater/scripts/make-test-release.sh"
@@ -348,8 +349,8 @@ with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
     )
     release_manifest = json.loads((output / "manifest.json").read_text())
     release_components = release_manifest["components"]
-    if "extension" in release_components or release_components["helper"] != "9.9.9":
-        fail("test release manifest must set helper version and omit the extension")
+    if release_components.get("helper") != "9.9.9" or release_components.get("extension") != "9.9.9":
+        fail("test release manifest must include helper and extension versions")
     with tarfile.open(output / portable.name, "r:gz") as archive:
         packed_components = json.load(archive.extractfile("components.json"))
     if "extension" in packed_components:

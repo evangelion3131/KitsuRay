@@ -126,6 +126,7 @@ jobs:
           components = json.loads(component_files[0].read_text())
           components.pop("extension", None)
           version = components["helper"]
+          extension_version = json.loads(Path("extension/manifest.json").read_text())["version"]
           if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
               raise SystemExit(f"invalid release tag: {tag}")
           if tag != f"v{version}":
@@ -134,6 +135,7 @@ jobs:
               other = json.loads(path.read_text())
               if other != components:
                   raise SystemExit(f"component versions differ in {path.name}")
+          components["extension"] = extension_version
           Path("dist/manifest.json").write_text(json.dumps({
               "version": version,
               "components": components,
@@ -165,6 +167,7 @@ jobs:
           components = release["components"]
           cores = components["cores"]
           geo = components["geo"]
+          extension_version = components["extension"]
           print(f"""## vless-eevee {version}
 
           ### Что нового
@@ -218,7 +221,7 @@ jobs:
 
           ### Версии компонентов
 
-          Worker: {components["helper"]} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
+          Worker: {components["helper"]} · Расширение: {extension_version} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
           · Mihomo: {cores["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
           """)
           PY
