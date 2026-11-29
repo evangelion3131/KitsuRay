@@ -312,7 +312,9 @@ func TestUIHasTestSourceBannerAndPermissionNotice(t *testing.T) {
 	page := string(updaterUIPage)
 	for _, text := range []string{
 		"Тестовый источник релизов:",
-		"Установка из пакета (deb/msi/pkg) лежит в системной папке",
+		"Нужны права администратора для обновления системной папки установки",
+		"Использовать распакованное расширение",
+		`placeholder="/путь/к/распакованному/расширению"`,
 		"В релизе нет manifest.json: релиз не содержит файлов для обновления",
 		`<link rel="icon" type="image/png" href="/favicon.ico">`,
 	} {
@@ -322,6 +324,26 @@ func TestUIHasTestSourceBannerAndPermissionNotice(t *testing.T) {
 	}
 	if strings.Contains(page, "loadStatus().then(checkUpdates)") {
 		t.Fatal("opening the UI should not automatically check for updates")
+	}
+}
+
+func TestUISelectsUnpackedExtensionFolder(t *testing.T) {
+	application, server := testUIApplication(t)
+	directory := t.TempDir()
+	writeTestFile(t, filepath.Join(directory, "manifest.json"), `{"manifest_version":3,"name":"test","version":"1.0.0"}`)
+	application.options.UseUnpackedExtension = true
+	application.folderPicker = func(context.Context) (string, error) {
+		return directory, nil
+	}
+	response := uiRequest(t, server, application.token, http.MethodPost, "/api/select-folder", map[string]bool{})
+	var payload map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		closeResponse(t, response)
+		t.Fatal(err)
+	}
+	closeResponse(t, response)
+	if response.StatusCode != http.StatusOK || payload["path"] != directory {
+		t.Fatalf("folder picker response = %+v, status %d", payload, response.StatusCode)
 	}
 }
 

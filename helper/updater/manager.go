@@ -163,6 +163,15 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	} else {
 		result.Components["cores"] = ComponentStatus{Status: "up_to_date", Details: coreDetails}
 	}
+	if options.UseUnpackedExtension {
+		extensionStatus, err := unpackedExtensionStatus(options.UnpackedExtensionDir, release.Manifest.Version)
+		result.Components["extension"] = extensionStatus
+		if err == nil && extensionStatus.Status == "update_available" {
+			result.UpdateAvailable = true
+		} else if err != nil {
+			result.Components["extension"] = ComponentStatus{Status: "failed", Error: err.Error()}
+		}
+	}
 	if options.Mode == "check" {
 		if code := componentStatusExitCode(result); code != exitOK {
 			return result, code, nil
@@ -213,6 +222,29 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 		return result, exitInstall, fmt.Errorf("portable archive metadata mismatch: %w", err)
 	}
 	code, err := applyRelease(ctx, options, directory, options.DataDirectory, archiveDir, current, hasComponents, release.Manifest.Components, &result)
+	if options.UseUnpackedExtension && (code == exitOK || code == exitNoUpdate) {
+		extensionStatus := result.Components["extension"]
+		if extensionStatus.Status == "update_available" || !hasComponents {
+			if options.Progress != nil {
+				options.Progress("Обновление распакованного расширения")
+			}
+			if applyErr := applyUnpackedExtension(filepath.Join(archiveDir, "extension"), options.UnpackedExtensionDir); applyErr != nil {
+				result.Components["extension"] = ComponentStatus{
+					Status: "failed",
+					Error:  applyErr.Error(),
+					Latest: release.Manifest.Version,
+				}
+				result.Error = applyErr.Error()
+				code = maxExit(code, classifyFilesystemError(applyErr))
+			} else {
+				result.Components["extension"] = ComponentStatus{
+					Status:  "updated",
+					Current: release.Manifest.Version,
+					Latest:  release.Manifest.Version,
+				}
+			}
+		}
+	}
 	return result, code, err
 }
 
@@ -443,6 +475,177 @@ func readPortableComponents(directory string) (ComponentVersions, error) {
 		return ComponentVersions{}, fmt.Errorf("decode portable components.json: %w", err)
 	}
 	return components, nil
+}
+
+func unpackedExtensionStatus(extensionDir, latestVersion string) (ComponentStatus, error) {
+	if strings.TrimSpace(extensionDir) == "" {
+		return ComponentStatus{}, fmt.Errorf("укажите путь к распакованному расширению")
+	}
+	absolute, err := filepath.Abs(extensionDir)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return ComponentStatus{}, fmt.Errorf("проверить папку распакованного расширения: %w", err)
+	}
+	info, err := os.Lstat(resolved)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return ComponentStatus{}, fmt.Errorf("папка распакованного расширения некорректна")
+	}
+	manifestPath := filepath.Join(resolved, "manifest.json")
+	manifestInfo, err := os.Lstat(manifestPath)
+	if err != nil {
+		return ComponentStatus{}, fmt.Errorf("не найден manifest.json распакованного расширения: %w", err)
+	}
+	if manifestInfo.Mode()&os.ModeSymlink != 0 || !manifestInfo.Mode().IsRegular() {
+		return ComponentStatus{}, fmt.Errorf("manifest.json распакованного расширения некорректен")
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return ComponentStatus{}, fmt.Errorf("прочитать manifest.json расширения: %w", err)
+	}
+	current, err := normalizeReleaseVersion(manifest.Version)
+	if err != nil {
+		return ComponentStatus{}, fmt.Errorf("версия распакованного расширения: %w", err)
+	}
+	latest, err := normalizeReleaseVersion(latestVersion)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	status := "up_to_date"
+	if current != latest {
+		status = "update_available"
+	}
+	return ComponentStatus{Status: status, Current: current, Latest: latest}, nil
+}
+
+func applyUnpackedExtension(sourceDir, targetDir string) error {
+	if strings.TrimSpace(targetDir) == "" {
+		return fmt.Errorf("укажите путь к распакованному расширению")
+	}
+	target, err := filepath.Abs(targetDir)
+	if err != nil {
+		return err
+	}
+	if err := validateDirectoryAndManifest(sourceDir); err != nil {
+		return err
+	}
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0755); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(parent, ".vless-eevee-extension-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	if err := copyExtensionDirectory(sourceDir, staging); err != nil {
+		return err
+	}
+	if err := validateDirectoryAndManifest(staging); err != nil {
+		return err
+	}
+
+	backup := ""
+	if info, statErr := os.Lstat(target); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("целевой путь распакованного расширения некорректен")
+		}
+		backup, err = os.MkdirTemp(parent, ".vless-eevee-extension-backup-*")
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(backup); err != nil {
+			return err
+		}
+		if err := os.Rename(target, backup); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	if err := os.Rename(staging, target); err != nil {
+		if backup != "" {
+			if rollbackErr := os.Rename(backup, target); rollbackErr != nil {
+				return fmt.Errorf("%w (ошибка отката расширения: %v)", err, rollbackErr)
+			}
+		}
+		return err
+	}
+	if backup != "" {
+		if err := os.RemoveAll(backup); err != nil {
+			return fmt.Errorf("обновление установлено, но резервную копию расширения не удалось удалить: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateDirectoryAndManifest(directory string) error {
+	info, err := os.Lstat(directory)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("папка расширения некорректна")
+	}
+	manifestPath := filepath.Join(directory, "manifest.json")
+	info, err = os.Lstat(manifestPath)
+	if err != nil {
+		return fmt.Errorf("manifest.json расширения отсутствует: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("manifest.json расширения некорректен")
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return err
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return fmt.Errorf("прочитать manifest.json расширения: %w", err)
+	}
+	if _, err := normalizeReleaseVersion(manifest.Version); err != nil {
+		return fmt.Errorf("версия manifest.json расширения некорректна: %w", err)
+	}
+	return nil
+}
+
+func copyExtensionDirectory(source, destination string) error {
+	return filepath.Walk(source, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		if relative == "." {
+			return nil
+		}
+		target := filepath.Join(destination, relative)
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("распакованное расширение содержит символическую ссылку: %s", relative)
+		}
+		if info.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("распакованное расширение содержит не-файл: %s", relative)
+		}
+		return copyRegularFile(path, target)
+	})
 }
 
 func applyRelease(ctx context.Context, options operationOptions, directory, dataDir, archiveDir string, current ComponentVersions, hasComponents bool, latest ComponentVersions, result *UpdateResult) (int, error) {

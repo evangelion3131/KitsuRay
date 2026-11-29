@@ -39,13 +39,15 @@ type uiInstanceRecord struct {
 }
 
 type uiStatus struct {
-	Directory       string            `json:"directory"`
-	DataDirectory   string            `json:"data_directory"`
-	ConfigDirectory string            `json:"config_directory"`
-	ReleaseSource   string            `json:"release_source,omitempty"`
-	Installed       map[string]string `json:"installed"`
-	Writable        map[string]bool   `json:"writable"`
-	Errors          map[string]string `json:"errors,omitempty"`
+	Directory            string            `json:"directory"`
+	DataDirectory        string            `json:"data_directory"`
+	ConfigDirectory      string            `json:"config_directory"`
+	ReleaseSource        string            `json:"release_source,omitempty"`
+	UseUnpackedExtension bool              `json:"use_unpacked_extension"`
+	UnpackedExtensionDir string            `json:"unpacked_extension_dir,omitempty"`
+	Installed            map[string]string `json:"installed"`
+	Writable             map[string]bool   `json:"writable"`
+	Errors               map[string]string `json:"errors,omitempty"`
 }
 
 type uiUpdateResult struct {
@@ -118,6 +120,7 @@ type uiApplication struct {
 	heartbeatTimeout time.Duration
 	monitorInterval  time.Duration
 	runner           func(context.Context, operationOptions) (UpdateResult, int, error)
+	folderPicker     func(context.Context) (string, error)
 	events           *uiEventHub
 	mu               sync.Mutex
 	busy             bool
@@ -133,6 +136,7 @@ func newUIApplication(options operationOptions, host, token string) *uiApplicati
 		heartbeatTimeout: uiHeartbeatTimeout,
 		monitorInterval:  5 * time.Second,
 		runner:           runOperation,
+		folderPicker:     showDirectoryPicker,
 		events:           newUIEventHub(),
 		lastHeartbeat:    time.Now(),
 	}
@@ -142,7 +146,7 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	flags := flag.NewFlagSet("vless-eevee-updater ui", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
-	extensionDir := flags.String("extension-dir", "", "deprecated; ignored (the browser updates the extension)")
+	extensionDir := flags.String("extension-dir", "", "путь к распакованному расширению")
 	releaseURL := flags.String("release-url", "", "base URL for release files (HTTPS or loopback HTTP)")
 	dataDir := flags.String("data-dir", "", "worker data directory used when restarting it")
 	configDir := flags.String("config-dir", "", "updater settings, log, and lock directory")
@@ -192,12 +196,27 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, err)
 		return exitPermission
 	}
+	config, configErr := loadUpdaterConfig(resolvedConfigDir)
+	if configErr != nil {
+		fmt.Fprintln(stderr, configErr)
+		return exitInstall
+	}
+	if *extensionDir != "" {
+		config.UseUnpackedExtension = true
+		config.UnpackedExtensionDir = *extensionDir
+		if err := saveUpdaterConfig(resolvedConfigDir, config); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitInstall
+		}
+	}
 	options := operationOptions{
-		Directory:       resolvedDirectory,
-		DataDirectory:   resolvedDataDir,
-		ConfigDirectory: resolvedConfigDir,
-		ReleaseURL:      resolvedReleaseURL,
-		Mode:            "check",
+		Directory:            resolvedDirectory,
+		DataDirectory:        resolvedDataDir,
+		ConfigDirectory:      resolvedConfigDir,
+		ReleaseURL:           resolvedReleaseURL,
+		Mode:                 "check",
+		UseUnpackedExtension: config.UseUnpackedExtension,
+		UnpackedExtensionDir: config.UnpackedExtensionDir,
 	}
 	lockPath := filepath.Join(resolvedConfigDir, uiLockFileName)
 	if existingURL, found, err := findExistingUI(lockPath); err != nil {
@@ -248,9 +267,6 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	defer removeUIInstanceLock(lockPath, record)
 
 	application := newUIApplication(options, host, token)
-	if *extensionDir != "" {
-		application.appendLog("WARNING: --extension-dir is ignored; the extension updates automatically through Chrome Web Store")
-	}
 	server := &http.Server{
 		Handler:           application,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -490,6 +506,18 @@ func (application *uiApplication) ServeHTTP(writer http.ResponseWriter, request 
 			return
 		}
 		application.handleApply(writer)
+	case "/api/config":
+		if request.Method != http.MethodPost {
+			methodNotAllowed(writer)
+			return
+		}
+		application.handleConfig(writer, request)
+	case "/api/select-folder":
+		if request.Method != http.MethodPost {
+			methodNotAllowed(writer)
+			return
+		}
+		application.handleSelectFolder(writer, request)
 	case "/api/events":
 		if request.Method != http.MethodGet {
 			methodNotAllowed(writer)
@@ -537,6 +565,64 @@ func writeAPIError(writer http.ResponseWriter, status int, err error) {
 	writeJSONResponse(writer, status, map[string]string{"error": err.Error()})
 }
 
+func (application *uiApplication) handleConfig(writer http.ResponseWriter, request *http.Request) {
+	var config UpdaterConfig
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, err)
+		return
+	}
+	if config.UseUnpackedExtension {
+		if strings.TrimSpace(config.UnpackedExtensionDir) == "" {
+			writeAPIError(writer, http.StatusBadRequest, errors.New("укажите путь к распакованному расширению"))
+			return
+		}
+		absolute, err := filepath.Abs(config.UnpackedExtensionDir)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err)
+			return
+		}
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadRequest, fmt.Errorf("проверить папку распакованного расширения: %w", err))
+			return
+		}
+		config.UnpackedExtensionDir = resolved
+	}
+	if err := saveUpdaterConfig(application.options.ConfigDirectory, config); err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, err)
+		return
+	}
+	application.mu.Lock()
+	application.options.UseUnpackedExtension = config.UseUnpackedExtension
+	application.options.UnpackedExtensionDir = config.UnpackedExtensionDir
+	application.mu.Unlock()
+	writeJSONResponse(writer, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (application *uiApplication) handleSelectFolder(writer http.ResponseWriter, request *http.Request) {
+	picker := application.folderPicker
+	if picker == nil {
+		picker = showDirectoryPicker
+	}
+	directory, err := picker(request.Context())
+	if err != nil {
+		writeAPIError(writer, http.StatusBadRequest, err)
+		return
+	}
+	resolved, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateDirectoryAndManifest(resolved); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, err)
+		return
+	}
+	writeJSONResponse(writer, http.StatusOK, map[string]string{"path": resolved})
+}
+
 func (application *uiApplication) handleStatus(writer http.ResponseWriter) {
 	directory, err := filepath.Abs(application.options.Directory)
 	if err != nil {
@@ -573,14 +659,17 @@ func (application *uiApplication) handleStatus(writer http.ResponseWriter) {
 	}
 	writable["data"] = directoryWritable(dataDirectory) == nil
 	writable["config"] = directoryWritable(application.options.ConfigDirectory) == nil
+	config, _ := loadUpdaterConfig(application.options.ConfigDirectory)
 	writeJSONResponse(writer, http.StatusOK, uiStatus{
-		Directory:       directory,
-		DataDirectory:   dataDirectory,
-		ConfigDirectory: application.options.ConfigDirectory,
-		ReleaseSource:   application.options.ReleaseURL,
-		Installed:       installed,
-		Writable:        writable,
-		Errors:          componentErrors,
+		Directory:            directory,
+		DataDirectory:        dataDirectory,
+		ConfigDirectory:      application.options.ConfigDirectory,
+		ReleaseSource:        application.options.ReleaseURL,
+		UseUnpackedExtension: config.UseUnpackedExtension,
+		UnpackedExtensionDir: config.UnpackedExtensionDir,
+		Installed:            installed,
+		Writable:             writable,
+		Errors:               componentErrors,
 	})
 }
 

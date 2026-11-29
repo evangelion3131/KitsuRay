@@ -96,19 +96,29 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, message)
 		fmt.Fprintln(logFile, time.Now().Format(time.RFC3339)+" "+message)
 	}
+	config, err := loadUpdaterConfig(resolvedConfigDir)
+	if err != nil {
+		return emitFailure(stdout, stderr, *jsonOutput || mode == "check", exitInstall, err)
+	}
 	if *extensionDir != "" {
-		progress("WARNING: --extension-dir is ignored; the extension updates automatically through Chrome Web Store")
+		config.UseUnpackedExtension = true
+		config.UnpackedExtensionDir = *extensionDir
+		if err := saveUpdaterConfig(resolvedConfigDir, config); err != nil {
+			return emitFailure(stdout, stderr, *jsonOutput || mode == "check", exitInstall, err)
+		}
 	}
 	if resolvedReleaseURL != "" {
 		fmt.Fprintln(logFile, time.Now().Format(time.RFC3339)+" release_source="+resolvedReleaseURL)
 	}
 	result, code, operationErr := runOperation(ctx, operationOptions{
-		Directory:       *directory,
-		DataDirectory:   *dataDir,
-		ConfigDirectory: resolvedConfigDir,
-		ReleaseURL:      resolvedReleaseURL,
-		Mode:            mode,
-		Progress:        progress,
+		Directory:            *directory,
+		DataDirectory:        *dataDir,
+		ConfigDirectory:      resolvedConfigDir,
+		ReleaseURL:           resolvedReleaseURL,
+		Mode:                 mode,
+		UseUnpackedExtension: config.UseUnpackedExtension,
+		UnpackedExtensionDir: config.UnpackedExtensionDir,
+		Progress:             progress,
 	})
 	if operationErr != nil {
 		result.Error = operationErr.Error()

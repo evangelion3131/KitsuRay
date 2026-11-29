@@ -189,10 +189,14 @@ func TestCLIUsesReleaseURLFlagAndReportsSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stderr.Close()
+	extensionDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(extensionDir, "manifest.json"), []byte(`{"manifest_version":3,"name":"test","version":"1.0.0"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	code := runCLI([]string{
 		"--dir", directory,
 		"--config-dir", configDirectory,
-		"--extension-dir", t.TempDir(),
+		"--extension-dir", extensionDir,
 		"--release-url", server.URL,
 		"--check", "--json",
 	}, stdout, stderr)
@@ -213,8 +217,7 @@ func TestCLIUsesReleaseURLFlagAndReportsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(logData), "release_source="+server.URL) ||
-		!strings.Contains(string(logData), "--extension-dir is ignored") {
+	if !strings.Contains(string(logData), "release_source="+server.URL) {
 		t.Fatalf("CLI log is missing release source or deprecated flag warning: %s", logData)
 	}
 }

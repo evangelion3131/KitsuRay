@@ -105,6 +105,33 @@ func TestWorkerStartFailureRollsBackFiles(t *testing.T) {
 	}
 }
 
+func TestApplyUnpackedExtensionReplacesFiles(t *testing.T) {
+	source := t.TempDir()
+	target := t.TempDir()
+	writeTestFile(t, filepath.Join(source, "manifest.json"), `{"manifest_version":3,"name":"test","version":"2.0.1"}`)
+	writeTestFile(t, filepath.Join(source, "background.js"), "new")
+	writeTestFile(t, filepath.Join(target, "manifest.json"), `{"manifest_version":3,"name":"test","version":"2.0.0"}`)
+	writeTestFile(t, filepath.Join(target, "old.js"), "old")
+	if err := applyUnpackedExtension(source, target); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(target, "background.js")); err != nil || string(content) != "new" {
+		t.Fatalf("updated extension content = %q, err = %v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "old.js")); !os.IsNotExist(err) {
+		t.Fatalf("obsolete extension file remains after replacement: %v", err)
+	}
+}
+
+func TestApplyUnpackedExtensionRejectsInvalidManifest(t *testing.T) {
+	source := t.TempDir()
+	target := t.TempDir()
+	writeTestFile(t, filepath.Join(source, "manifest.json"), `{"manifest_version":3,"name":"test","version":"bad"}`)
+	if err := applyUnpackedExtension(source, target); err == nil {
+		t.Fatal("invalid extension manifest accepted")
+	}
+}
+
 func TestPortablePayloadDoesNotRequireOrInspectExtension(t *testing.T) {
 	directory := t.TempDir()
 	for _, name := range []string{"helper", "xray", "sing-box", "mihomo", "geoip.dat", "geosite.dat", "components.json"} {

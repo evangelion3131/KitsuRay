@@ -105,3 +105,39 @@ func loadUpdaterConfig(dataDir string) (UpdaterConfig, error) {
 	}
 	return config, nil
 }
+
+func saveUpdaterConfig(dataDir string, config UpdaterConfig) error {
+	if dataDir == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return fmt.Errorf("resolve user config directory: %w", err)
+		}
+		dataDir = filepath.Join(configDir, "vless-eevee")
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	temp, err := os.CreateTemp(dataDir, ".updater.json-*")
+	if err != nil {
+		return err
+	}
+	tempPath := temp.Name()
+	defer os.Remove(tempPath)
+	if _, err := temp.Write(data); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tempPath, filepath.Join(dataDir, "updater.json"))
+}
