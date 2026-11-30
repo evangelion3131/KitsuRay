@@ -122,3 +122,8 @@
 [data-theme="mono"] .group,
 [data-theme="mono"] .hero-server,
 [data-theme="mono"] .toast { box-shadow: none; }
+
+[data-theme="mono"][data-theme-mode="light"] .power.on:hover:not(:disabled),
+[data-theme="mono"][data-theme-mode="system"][data-theme-system="light"] .power.on:hover:not(:disabled) {
+  background: #333333;
+}

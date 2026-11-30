@@ -16,14 +16,19 @@
   --danger: #a91e37;
   --danger-soft: rgba(169, 30, 55, 0.1);
   --warn: #805300;
-  --status-success: #246c45;
+  --status-success: #c54a8b;
   --status-error: #a91e37;
   --status-warning: #805300;
   --border: #ead9ea;
   --border-strong: #d09dc0;
   --hover: rgba(188, 145, 210, 0.1);
   --focus: #7844a0;
-  --hero-background: linear-gradient(145deg, rgba(255, 214, 233, 0.8), rgba(207, 229, 255, 0.8) 55%, rgba(235, 220, 255, 0.8));
+  --hero-background:
+    radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.82) 0 2px, transparent 3px),
+    radial-gradient(circle at 82% 30%, rgba(255, 255, 255, 0.74) 0 2px, transparent 3px),
+    radial-gradient(circle at 22% 68%, rgba(255, 255, 255, 0.68) 0 2px, transparent 3px),
+    radial-gradient(circle at 72% 82%, rgba(255, 255, 255, 0.76) 0 2px, transparent 3px),
+    linear-gradient(145deg, rgba(255, 214, 233, 0.8), rgba(207, 229, 255, 0.8) 55%, rgba(235, 220, 255, 0.8));
   --power-shadow: 0 0 0 10px rgba(232, 123, 177, 0.13), 0 14px 38px rgba(118, 79, 133, 0.16);
   --power-active: linear-gradient(145deg, #c54a8b, #a82068);
   --power-glow: 0 0 0 10px var(--accent-soft), 0 0 32px rgba(232, 123, 177, 0.24);
@@ -45,8 +50,8 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(circle at 82% 25%, rgba(255, 255, 255, 0.86) 0 2px, transparent 3px),
-    radial-gradient(circle at 91% 70%, rgba(255, 255, 255, 0.8) 0 2px, transparent 3px),
+    radial-gradient(circle at 18% 25%, rgba(197, 74, 139, 0.72) 0 2px, transparent 3px),
+    radial-gradient(circle at 29% 70%, rgba(168, 32, 104, 0.62) 0 2px, transparent 3px),
     linear-gradient(100deg, #ffe2ef, #e6eaff 65%, #f5e5ff);
 }
 
@@ -54,12 +59,45 @@
 [data-theme="anime"] .top::after {
   content: "✦";
   position: absolute;
-  right: 68px;
+  left: 145px;
   top: 8px;
   color: #a82068;
   font-size: 15px;
   opacity: 0.65;
   pointer-events: none;
+}
+
+[data-theme="anime"] .hero {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme="anime"] .hero::before {
+  content: "✦   ✧\A    ✧   ✦\A  ✦";
+  position: absolute;
+  inset: 28px 18px auto 18px;
+  color: #a82068;
+  font-size: 11px;
+  line-height: 92px;
+  letter-spacing: 26px;
+  white-space: pre;
+  opacity: 0.12;
+  pointer-events: none;
+  z-index: 0;
+}
+
+[data-theme="anime"] .server .ping.good,
+[data-theme="anime"] .server .speed.good {
+  color: #246c45;
+}
+
+[data-theme="anime"] .scan-progress.speed .scan-progress-fill {
+  background: #246c45;
+}
+
+[data-theme="anime"] .hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 :root[data-theme="anime"] .set-card,

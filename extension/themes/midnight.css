@@ -1,0 +1,135 @@
+:root[data-theme="midnight"],
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg: #090d18;
+  --bg-hero: #0d1324;
+  --panel: rgba(16, 24, 43, 0.96);
+  --panel-2: #18243b;
+  --text: #edf3ff;
+  --muted: #8f9db8;
+  --accent: #70a5ff;
+  --accent-dim: #3f70bd;
+  --accent-soft: rgba(112, 165, 255, 0.14);
+  --accent-text: #07101f;
+  --accent-foreground: #9bbfff;
+  --accent-hover: #91b7ff;
+  --danger: #ff7b93;
+  --danger-soft: rgba(255, 123, 147, 0.14);
+  --warn: #f6c96b;
+  --status-success: #70a5ff;
+  --status-error: #ff7b93;
+  --status-warning: #f6c96b;
+  --border: #202d48;
+  --border-strong: #3a5180;
+  --hover: rgba(112, 165, 255, 0.08);
+  --focus: #9bbfff;
+  --hero-background:
+    radial-gradient(circle at 50% 25%, rgba(112, 165, 255, 0.13), transparent 32%),
+    radial-gradient(circle at 18% 82%, rgba(95, 86, 180, 0.12), transparent 28%),
+    linear-gradient(155deg, #0d1324, #090d18);
+  --power-shadow: 0 16px 42px rgba(0, 0, 0, 0.48), 0 0 0 12px rgba(112, 165, 255, 0.035);
+  --power-active: linear-gradient(145deg, #91b7ff, #4978c8);
+  --power-glow: 0 0 0 12px rgba(112, 165, 255, 0.08), 0 0 42px rgba(112, 165, 255, 0.24);
+  --power-glow-strong: 0 0 0 16px rgba(112, 165, 255, 0.11), 0 0 58px rgba(112, 165, 255, 0.36);
+  --toast-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
+  --surface-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  --font-sans: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --motion-fast: 170ms;
+  --motion-pulse: 3.4s;
+  --motion-spin: 900ms;
+  --motion-expand: 260ms;
+}
+
+[data-theme="midnight"] .top {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(112, 165, 255, 0.055), transparent 28%),
+    var(--bg);
+}
+
+[data-theme="midnight"] .top::before {
+  content: "✦  ·  ✧     ·  ✦       ·";
+  position: absolute;
+  right: 286px;
+  top: 12px;
+  color: #9bbfff;
+  font-size: 9px;
+  letter-spacing: 8px;
+  opacity: 0.2;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+[data-theme="midnight"] .hero {
+  position: relative;
+  overflow: hidden;
+  border-right-color: #263653;
+  background:
+    radial-gradient(circle at 50% 21%, rgba(112, 165, 255, 0.09), transparent 27%),
+    linear-gradient(180deg, #0d1324, #090d18);
+}
+
+[data-theme="midnight"] .hero::before {
+  content: "";
+  position: absolute;
+  inset: 12px 18px 8px;
+  background:
+    radial-gradient(circle, rgba(155, 191, 255, 0.5) 0 1px, transparent 1.5px) 8px 16px / 44px 52px,
+    radial-gradient(circle, rgba(112, 165, 255, 0.32) 0 1px, transparent 1.5px) 30px 8px / 63px 70px;
+  mask-image: linear-gradient(to bottom, #000 0, transparent 82%);
+  opacity: 0.28;
+  pointer-events: none;
+  animation: midnight-drift 12s linear infinite;
+}
+
+[data-theme="midnight"] .hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes midnight-drift {
+  to { transform: translateY(18px); }
+}
+
+[data-theme="midnight"] .power {
+  border-radius: 50%;
+  border: 1px solid #405680;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(112, 165, 255, 0.09), transparent 48%),
+    linear-gradient(145deg, #152039, #0c1222);
+}
+
+[data-theme="midnight"] .power.on {
+  border-color: #91b7ff;
+  box-shadow:
+    0 0 0 12px rgba(112, 165, 255, 0.06),
+    0 0 48px rgba(112, 165, 255, 0.26);
+  animation: glow 3.4s ease-in-out infinite;
+}
+
+[data-theme="midnight"] .group,
+[data-theme="midnight"] .set-card,
+[data-theme="midnight"] .hero-server {
+  border-radius: 12px;
+  box-shadow: var(--surface-shadow), inset 0 1px rgba(255, 255, 255, 0.025);
+}
+
+[data-theme="midnight"] .icon-btn,
+[data-theme="midnight"] .toggle,
+[data-theme="midnight"] #addBtn,
+[data-theme="midnight"] #pasteAddBtn,
+[data-theme="midnight"] .donation-link {
+  border-radius: 8px;
+}
+
+[data-theme="midnight"] .server.selected {
+  background: linear-gradient(90deg, rgba(112, 165, 255, 0.13), transparent 78%);
+}
+
+[data-theme="midnight"] .scan-progress-fill {
+  box-shadow: 0 0 10px rgba(112, 165, 255, 0.5);
+}

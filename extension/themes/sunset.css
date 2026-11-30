@@ -1,0 +1,144 @@
+:root[data-theme="sunset"],
+[data-theme="sunset"] {
+  color-scheme: dark;
+  --bg: #17101d;
+  --bg-hero: #211324;
+  --panel: rgba(40, 25, 47, 0.96);
+  --panel-2: #3a2742;
+  --text: #fff7ef;
+  --muted: #c1a9b8;
+  --accent: #ff9d65;
+  --accent-dim: #bd6547;
+  --accent-soft: rgba(255, 157, 101, 0.15);
+  --accent-text: #2a1511;
+  --accent-foreground: #ffc08e;
+  --accent-hover: #ffb47f;
+  --danger: #ef7187;
+  --danger-soft: rgba(239, 113, 135, 0.15);
+  --warn: #ffd27a;
+  --status-success: #8fd58a;
+  --status-error: #ef7187;
+  --status-warning: #ffd27a;
+  --border: #4a3048;
+  --border-strong: #75506d;
+  --hover: rgba(255, 157, 101, 0.09);
+  --focus: #ffc08e;
+  --hero-background:
+    radial-gradient(circle at 50% 22%, rgba(255, 157, 101, 0.19), transparent 31%),
+    radial-gradient(circle at 86% 78%, rgba(170, 86, 164, 0.13), transparent 36%),
+    linear-gradient(150deg, #211324, #17101d);
+  --power-shadow: 0 18px 44px rgba(20, 7, 23, 0.48), 0 0 0 10px rgba(255, 157, 101, 0.04);
+  --power-active: linear-gradient(145deg, #ffc08e, #e97856);
+  --power-glow: 0 0 0 10px rgba(255, 157, 101, 0.1), 0 0 44px rgba(255, 157, 101, 0.28);
+  --power-glow-strong: 0 0 0 15px rgba(255, 157, 101, 0.13), 0 0 64px rgba(225, 112, 130, 0.26);
+  --toast-shadow: 0 14px 38px rgba(20, 7, 23, 0.48);
+  --surface-shadow: 0 12px 34px rgba(20, 7, 23, 0.28);
+  --radius: 14px;
+  --radius-sm: 9px;
+  --mono: "Iosevka", "SFMono-Regular", Consolas, monospace;
+  --font-sans: Georgia, "Segoe UI", system-ui, sans-serif;
+  --motion-fast: 210ms;
+  --motion-pulse: 3.2s;
+  --motion-spin: 1000ms;
+  --motion-expand: 270ms;
+}
+
+[data-theme="sunset"] .top {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(100deg, rgba(255, 157, 101, 0.12), transparent 42%),
+    linear-gradient(180deg, rgba(170, 86, 164, 0.07), transparent),
+    var(--bg);
+}
+
+[data-theme="sunset"] .top::before {
+  content: "";
+  position: absolute;
+  width: 74px;
+  height: 74px;
+  right: 300px;
+  top: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 192, 142, 0.22), rgba(255, 157, 101, 0.05) 42%, transparent 44%);
+  filter: blur(1px);
+  pointer-events: none;
+}
+
+[data-theme="sunset"] .hero {
+  position: relative;
+  overflow: hidden;
+  border-right: 1px solid rgba(255, 157, 101, 0.12);
+  background:
+    radial-gradient(circle at 50% 20%, rgba(255, 157, 101, 0.14), transparent 30%),
+    radial-gradient(ellipse at 82% 78%, rgba(170, 86, 164, 0.12), transparent 38%),
+    var(--hero-background);
+}
+
+[data-theme="sunset"] .hero::before {
+  content: "";
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  left: 50%;
+  bottom: -174px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 100%, transparent 0 15px, rgba(255, 192, 142, 0.11) 16px 17px),
+    radial-gradient(circle at 50% 100%, rgba(255, 157, 101, 0.18), transparent 68%);
+  pointer-events: none;
+  animation: sunset-glow 7s ease-in-out infinite;
+}
+
+@keyframes sunset-glow {
+  50% { opacity: 0.72; transform: translateX(-50%) scale(1.06); }
+}
+
+[data-theme="sunset"] .hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+[data-theme="sunset"] .power {
+  border-radius: 50%;
+  border: 1px solid rgba(255, 192, 142, 0.32);
+  background:
+    linear-gradient(145deg, rgba(255, 157, 101, 0.11), rgba(170, 86, 164, 0.07)),
+    var(--panel);
+}
+
+[data-theme="sunset"] .power.on {
+  border-color: #ffc08e;
+  box-shadow:
+    0 0 0 10px rgba(255, 157, 101, 0.09),
+    0 0 46px rgba(255, 157, 101, 0.28),
+    0 0 72px rgba(170, 86, 164, 0.14);
+}
+
+[data-theme="sunset"] .group,
+[data-theme="sunset"] .set-card,
+[data-theme="sunset"] .hero-server {
+  border-radius: 18px 7px 18px 7px;
+  box-shadow: var(--surface-shadow);
+}
+
+[data-theme="sunset"] .toggle,
+[data-theme="sunset"] #addBtn,
+[data-theme="sunset"] #pasteAddBtn,
+[data-theme="sunset"] .donation-link {
+  border-radius: 10px;
+}
+
+[data-theme="sunset"] .server.selected {
+  background: linear-gradient(90deg, rgba(255, 157, 101, 0.14), transparent 82%);
+}
+
+[data-theme="sunset"] .scan-progress-track {
+  background: rgba(255, 157, 101, 0.12);
+}
+
+[data-theme="sunset"] .scan-progress-fill {
+  background: linear-gradient(90deg, #ff9d65, #e97856);
+  box-shadow: 0 0 10px rgba(255, 157, 101, 0.45);
+}

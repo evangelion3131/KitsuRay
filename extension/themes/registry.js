@@ -3,6 +3,9 @@ export const THEMES = {
   macos: { label: "System", description: "Светлая или тёмная, как в системе", mode: "system", stylesheet: "themes/macos.css" },
   "gamer-neon": { label: "Neon", description: "Тёмная с фиолетовым неоном", mode: "dark", stylesheet: "themes/gamer-neon.css" },
   anime: { label: "Pastel", description: "Пастельные градиенты и спарклы", mode: "light", stylesheet: "themes/anime.css" },
+  midnight: { label: "Midnight", description: "Глубокий ночной интерфейс с контурами и лунным свечением", mode: "dark", stylesheet: "themes/midnight.css" },
+  aurora: { label: "Aurora", description: "Холодное северное сияние с стеклянными панелями", mode: "dark", stylesheet: "themes/aurora.css" },
+  sunset: { label: "Sunset", description: "Тёплый закатный интерфейс с золотыми акцентами", mode: "dark", stylesheet: "themes/sunset.css" },
   mono: { label: "Mono", description: "Чёрно-белый минимализм", mode: "system", stylesheet: "themes/mono.css" }
 };
 
