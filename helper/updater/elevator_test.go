@@ -26,6 +26,24 @@ func TestElevatorCancellation(t *testing.T) {
 	}
 }
 
+func TestWindowsArgumentLine(t *testing.T) {
+	tests := []struct {
+		argument string
+		want     string
+	}{
+		{"--apply-update", "--apply-update"},
+		{`C:\Program Files\vless-eevee`, `"C:\Program Files\vless-eevee"`},
+		{`C:\path with space\`, `"C:\path with space\\"`},
+		{`a"b`, `"a\"b"`},
+		{"", `""`},
+	}
+	for _, test := range tests {
+		if got := windowsArgumentLine([]string{test.argument}); got != test.want {
+			t.Errorf("windowsArgumentLine(%q) = %q, want %q", test.argument, got, test.want)
+		}
+	}
+}
+
 func TestElevatedTargetWhitelist(t *testing.T) {
 	target := "/tmp/vless-eevee-outside"
 	if err := validateElevatedTarget("linux", target); err == nil {

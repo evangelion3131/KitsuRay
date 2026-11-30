@@ -16,6 +16,18 @@
 ![Protocols](https://img.shields.io/badge/Protocols-VLESS%20%7C%20VMess%20%7C%20Trojan%20%7C%20SS-8b5cf6?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-Open%20Source-64748b?style=for-the-badge)
 
+
+<br>
+
+## 📥 Загрузки
+
+| ОС | Скачать |
+|---|---|
+| Linux | [![deb x64](https://img.shields.io/badge/deb-x64-red?style=flat&logo=debian&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.linux.amd64.deb) [![deb arm64](https://img.shields.io/badge/deb-arm64-red?style=flat&logo=debian&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.linux.arm64.deb) [![portable x64](https://img.shields.io/badge/portable-x64-64748b?style=flat)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.linux.amd64.portable.tar.gz) [![portable arm64](https://img.shields.io/badge/portable-arm64-64748b?style=flat)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.linux.arm64.portable.tar.gz) |
+| Windows | [![MSI x64](https://img.shields.io/badge/MSI-x64-0078D4?style=flat&logo=windows&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.windows.x64.msi) [![portable x64](https://img.shields.io/badge/portable-x64-64748b?style=flat&logo=windows&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.windows.x64.portable.zip) |
+| macOS | [![pkg x64](https://img.shields.io/badge/pkg-x64-informational?style=flat&logo=apple&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.macos.x64.pkg) [![pkg arm64](https://img.shields.io/badge/pkg-arm64-informational?style=flat&logo=apple&logoColor=white)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.macos.arm64.pkg) |
+| Расширение | [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-установить-4285F4?style=flat&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff) [![zip](https://img.shields.io/badge/zip-распакованное-grey?style=flat)](https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.extension.zip) |
+
 <br>
 
 [**⬇️ Скачать**](https://github.com/evangelion3131/vless-extension/releases)
@@ -28,9 +40,8 @@
 &nbsp;•&nbsp;
 [🛠 Разработка](#-разработка)
 
-</div>
-
 <br>
+</div>
 
 ---
 

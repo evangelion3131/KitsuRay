@@ -40,7 +40,7 @@ func (platformElevator) Elevate(ctx context.Context, request ElevatorRequest) er
 	powershellArgs := []string{
 		"-NoProfile", "-NonInteractive", "-Command",
 		"$p=Start-Process -FilePath " + psQuote(executable) +
-			" -ArgumentList " + psQuote(strings.Join(args, " ")) +
+			" -ArgumentList " + psQuote(windowsArgumentLine(args)) +
 			" -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
 	}
 	output, err := exec.CommandContext(ctx, "powershell.exe", powershellArgs...).CombinedOutput()

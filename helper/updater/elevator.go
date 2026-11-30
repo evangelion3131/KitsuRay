@@ -38,6 +38,41 @@ func newElevator() Elevator {
 	return platformElevator{}
 }
 
+func windowsArgumentLine(arguments []string) string {
+	quoted := make([]string, len(arguments))
+	for index, argument := range arguments {
+		quoted[index] = quoteWindowsArgument(argument)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func quoteWindowsArgument(argument string) string {
+	if argument != "" && !strings.ContainsAny(argument, " \t\n\v\"") {
+		return argument
+	}
+
+	var quoted strings.Builder
+	quoted.WriteByte('"')
+	backslashes := 0
+	for _, character := range argument {
+		switch character {
+		case '\\':
+			backslashes++
+		case '"':
+			quoted.WriteString(strings.Repeat("\\", backslashes*2+1))
+			quoted.WriteByte('"')
+			backslashes = 0
+		default:
+			quoted.WriteString(strings.Repeat("\\", backslashes))
+			quoted.WriteRune(character)
+			backslashes = 0
+		}
+	}
+	quoted.WriteString(strings.Repeat("\\", backslashes*2))
+	quoted.WriteByte('"')
+	return quoted.String()
+}
+
 func createElevationManifest(stagingDir string, files []string) (string, error) {
 	manifest := elevationManifest{Files: make(map[string]string)}
 	for _, relative := range files {
