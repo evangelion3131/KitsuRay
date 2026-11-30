@@ -54,6 +54,10 @@ if set(manifest.get("host_permissions", [])) != {"https://api.ipify.org/*"}:
     fail("extension must request only the IP-check API host permission")
 if manifest.get("optional_host_permissions", []):
     fail("extension must not request optional access to arbitrary hosts")
+execute_action = manifest.get("commands", {}).get("_execute_action", {})
+if execute_action.get("suggested_key", {}).get("default") != "Alt+Shift+V" or \
+        execute_action.get("suggested_key", {}).get("mac") != "Alt+Shift+V":
+    fail("extension must bind the popup to Alt+Shift+V on desktop platforms")
 
 extension_sources = sorted(
     path for path in (ROOT / "extension").rglob("*")
@@ -80,6 +84,72 @@ if 'const fetchViaHelper = (url) => callHelper("fetchSub", { url }, 20000);' not
 
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
+if "shortcut-hint" not in popup_html or "Alt+Shift+V" not in popup_html:
+    fail("popup must show the shortcut hint left of the settings button")
+if 'href="https://www.donationalerts.com/r/evangelion31"' not in popup_html or 'class="donation-link"' not in popup_html:
+    fail("popup must include a designed Donation Alerts link")
+if 'id="addBtn" data-icon="link"' not in popup_html or 'link:' not in (ROOT / "extension/popup.js").read_text():
+    fail("the subscription add button must use a link icon instead of a text plus")
+if 'id="pasteAddBtn" data-icon="clipboard"' not in popup_html:
+    fail("popup must provide a clipboard add button")
+if 'id="pingAllBtn" class="icon-btn" data-icon="bolt"' not in popup_html or \
+        'id="speedAllBtn" class="icon-btn" data-icon="speed"' not in popup_html:
+    fail("all-server ping and speed actions must use icon buttons")
+if "function renderScanButton" not in popup_js or "button.textContent = \"Стоп\"" not in popup_js:
+    fail("scan icon buttons must show progress counts and a stop state")
+if "function configureGroupScanButton" not in popup_js or "completed}/${refs.length" not in popup_js:
+    fail("subscription scan buttons must show per-subscription progress counts")
+if '"clipboardRead"' not in (ROOT / "extension/manifest.json").read_text():
+    fail("extension manifest must allow clipboard reads")
+popup_css = (ROOT / "extension/popup.css").read_text()
+if ".hero-status.on" not in popup_css or "var(--status-success)" not in popup_css:
+    fail("non-macOS connected status must retain the plain theme status style")
+macos_theme = (ROOT / "extension/themes/macos.css").read_text()
+if "[data-theme=\"macos\"] .hero-status.on" not in macos_theme or "background: #22c55e" not in macos_theme:
+    fail("macOS connected status must use a green badge")
+if "--accent: #22c55e" not in macos_theme or "--power-active: #22c55e" not in macos_theme:
+    fail("macOS theme accents must use green-500")
+if '[data-theme="macos"] .power {' not in macos_theme or "border: 1px solid var(--border-strong)" not in macos_theme:
+    fail("macOS power button must have a visible border")
+if "[data-theme=\"macos\"] .hero-status.off" not in macos_theme or "background: #ef4444" not in macos_theme:
+    fail("macOS disconnected status must use a red badge")
+if "[data-theme=\"macos\"] .hero-status.busy" not in macos_theme or "background: #eab308" not in macos_theme:
+    fail("macOS busy status must use a yellow badge")
+neon_theme = (ROOT / "extension/themes/gamer-neon.css").read_text()
+if '[data-theme="gamer-neon"] .power,' in neon_theme:
+    fail("neon power button must not use clip-path because it cuts off its glow")
+mono_theme = (ROOT / "extension/themes/mono.css").read_text()
+if '[data-theme="mono"][data-theme-mode="light"] .power.on:hover:not(:disabled)' not in mono_theme:
+    fail("mono light power hover must use dark gray")
+anime_theme = (ROOT / "extension/themes/anime.css").read_text()
+if "left: 145px" not in anime_theme or '[data-theme="anime"] .hero::before' not in anime_theme:
+    fail("Pastel stars must stay left in the header and decorate the connection panel")
+if "--status-success: #c54a8b" not in anime_theme or "rgba(197, 74, 139, 0.72)" not in anime_theme:
+    fail("Pastel connected status and header dots must use pink")
+if '[data-theme="anime"] .server .ping.good' not in anime_theme or "color: #246c45" not in anime_theme:
+    fail("Pastel ping and speed success values must use green")
+new_themes = (ROOT / "extension/themes/registry.js").read_text()
+for theme_name in ("midnight", "aurora", "sunset"):
+    if f'{theme_name}: {{' not in new_themes:
+        fail(f"missing {theme_name} theme registration")
+for theme_file in ("midnight.css", "aurora.css", "sunset.css"):
+    if not (ROOT / "extension/themes" / theme_file).is_file():
+        fail(f"missing theme stylesheet {theme_file}")
+midnight_theme = (ROOT / "extension/themes/midnight.css").read_text()
+aurora_theme = (ROOT / "extension/themes/aurora.css").read_text()
+sunset_theme = (ROOT / "extension/themes/sunset.css").read_text()
+if "midnight-drift" not in midnight_theme or "radial-gradient" not in midnight_theme:
+    fail("Midnight theme must include star particles")
+if "aurora-stream" not in aurora_theme or "aurora-breathe" not in aurora_theme:
+    fail("Aurora theme must include animated aurora particles")
+if "sunset-glow" not in sunset_theme or "repeating-radial-gradient" not in sunset_theme:
+    fail("Sunset theme must include sunset particles")
+if 'class="hero-name skeleton"' not in popup_html or 'class="hint skeleton"' not in popup_html:
+    fail("popup must include loading skeleton markup")
+if "appLoading" not in popup_js or "@keyframes skeleton-shimmer" not in popup_css:
+    fail("popup must control and animate loading skeletons")
+if "function buildScanProgress" not in popup_js or ".scan-progress-track" not in popup_css:
+    fail("popup must show subscription scan progress bars")
 html_ids = set(re.findall(r'\bid="([^"]+)"', popup_html))
 js_ids = set(re.findall(r'\$\("([^"]+)"\)', popup_js))
 missing_ids = sorted(js_ids - html_ids)

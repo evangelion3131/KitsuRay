@@ -25,6 +25,7 @@ const siteBypassInfo = $("siteBypassInfo");
 const errorLine = $("errorLine");
 const linkInput = $("linkInput");
 const addBtn = $("addBtn");
+const pasteAddBtn = $("pasteAddBtn");
 const listHead = $("listHead");
 const sortSelect = $("sortSelect");
 const refreshAllBtn = $("refreshAllBtn");
@@ -81,6 +82,7 @@ let currentSiteHost = "";
 let bypassBusy = false;
 let busy = false;
 let inSettings = false;
+let appLoading = true;
 let renamingId = null;
 let favSet = new Set();
 let versionCheckId = 0;
@@ -92,6 +94,9 @@ let savedTheme = DEFAULT_THEME;
 
 const ICONS = {
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5a5.5 5.5 0 0 0 1-8.9z"/>',
+  link: '<path d="M10 13a4 4 0 0 0 5.7.3l2-2a4 4 0 0 0-5.7-5.7l-1.1 1.1"/><path d="M14 11a4 4 0 0 0-5.7-.3l-2 2A4 4 0 0 0 12 18.4l1.1-1.1"/>',
+  clipboard: '<rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V4h6v2"/><path d="M9 11h6M9 15h6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   sliders: '<path d="M4 7h10"/><circle cx="17" cy="7" r="2.5"/><path d="M20 17H10"/><circle cx="7" cy="17" r="2.5"/>',
   pencil: '<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"/>',
@@ -281,6 +286,8 @@ async function enterApp() {
   onboard.hidden = true;
   settingsBtn.hidden = false;
   setView(inSettings ? "settings" : "main");
+  appLoading = true;
+  render();
 
   await migrate();
   const [d, local, session] = await Promise.all([
@@ -296,6 +303,7 @@ async function enterApp() {
   pings = session.pings || pings;
   speeds = session.speeds || speeds;
   refreshing = new Set(session.refreshing || []);
+  appLoading = false;
   ensureSelection();
   render();
 }
@@ -481,9 +489,18 @@ function renderStatus() {
 
   heroStatus.textContent = busy ? "Подождите…" : connected ? "Подключено" : "Не подключено";
   heroStatus.classList.toggle("on", connected && !busy);
+  heroStatus.classList.toggle("off", !connected && !busy);
+  heroStatus.classList.toggle("busy", busy);
 
   const cur = connected && activeServer ? activeServer : sel;
-  heroName.textContent = cur ? cur.name : "Сервер не выбран";
+  heroName.classList.toggle("skeleton", appLoading);
+  if (appLoading) {
+    heroName.textContent = "";
+    heroName.setAttribute("aria-label", "Загрузка выбранного сервера");
+  } else {
+    heroName.textContent = cur ? cur.name : "Сервер не выбран";
+    heroName.removeAttribute("aria-label");
+  }
   let meta = cur
     ? (cur.configProfile ? "Профиль Xray" : `${cur.host}:${cur.port}`)
     : groups().length ? "Выберите сервер справа" : "Добавьте подписку справа";
@@ -495,6 +512,15 @@ function renderStatus() {
 }
 
 function renderSiteBypass() {
+  if (appLoading) {
+    siteBypassBtn.disabled = true;
+    siteBypassInfo.textContent = "";
+    siteBypassInfo.classList.add("skeleton");
+    siteBypassInfo.setAttribute("aria-label", "Загрузка исключения для текущего сайта");
+    return;
+  }
+  siteBypassInfo.classList.remove("skeleton");
+  siteBypassInfo.removeAttribute("aria-label");
   const host = currentSiteHost;
   const hosts = data.settings.bypassHosts;
   const inherited = host
@@ -525,6 +551,34 @@ function renderSiteBypass() {
   if (bypassBusy && host && !builtIn && !inherited) siteBypassBtn.disabled = true;
 }
 
+function renderScanButton(button, kind, groupsList, scan) {
+  const refs = groupsList.flatMap((group) =>
+    group.servers.map((server) => ({ src: group.id, key: serverKey(server) }))
+  );
+  const total = refs.length;
+  const completed = refs.filter((ref) => {
+    const state = scan.results[pingId(ref)]?.state;
+    return state === "done" || state === "error";
+  }).length;
+
+  button.classList.toggle("scan-running", scan.running);
+  button.disabled = !scan.running && !total;
+  button.dataset.icon = kind;
+
+  if (scan.running) {
+    button.textContent = "";
+    button.innerHTML = icon(kind === "ping" ? "bolt" : "speed");
+    button.title = "Остановить сканирование";
+    button.setAttribute("aria-label", "Остановить сканирование");
+  } else {
+    button.innerHTML = icon(kind === "ping" ? "bolt" : "speed");
+    button.title = kind === "ping"
+      ? "Измерить задержку всех серверов"
+      : "Измерить скорость всех серверов";
+    button.setAttribute("aria-label", button.title);
+  }
+}
+
 function renderList() {
   const gs = groups();
   favSet = new Set(data.favorites);
@@ -535,10 +589,8 @@ function renderList() {
   const anyRefreshing = refreshing.size > 0;
   refreshAllBtn.classList.toggle("spin", anyRefreshing);
   refreshAllBtn.disabled = anyRefreshing || !data.subs.length;
-  pingAllBtn.textContent = pings.running ? "Стоп" : "Пинг всех";
-  pingAllBtn.disabled = !pings.running && !gs.some((g) => g.servers.length);
-  speedAllBtn.textContent = speeds.running ? "Стоп" : "Скорость всех";
-  speedAllBtn.disabled = !speeds.running && !gs.some((g) => g.servers.length);
+  renderScanButton(pingAllBtn, "ping", gs, pings);
+  renderScanButton(speedAllBtn, "speed", gs, speeds);
 
   const top = serverList.scrollTop;
   if (!gs.length) {
@@ -547,6 +599,53 @@ function renderList() {
   }
   serverList.replaceChildren(...gs.map(buildGroup));
   serverList.scrollTop = top;
+}
+
+function groupScanRunning(g, kind) {
+  const scan = kind === "speed" ? speeds : pings;
+  return g.servers.some((server) => {
+    const ref = { src: g.id, key: serverKey(server) };
+    const state = scan.results[pingId(ref)]?.state;
+    return state === "queued" || state === "measuring";
+  });
+}
+
+function configureGroupScanButton(button, g, kind) {
+  const running = groupScanRunning(g, kind);
+  button.classList.toggle("scan-running", running);
+  if (!running) {
+    button.innerHTML = icon(kind === "ping" ? "bolt" : "speed");
+    button.title = kind === "ping"
+      ? "Измерить задержку серверов группы"
+      : "Измерить скорость серверов группы";
+    button.setAttribute("aria-label", button.title);
+    return;
+  }
+
+  const refs = g.servers.map((server) => ({ src: g.id, key: serverKey(server) }));
+  const scan = kind === "speed" ? speeds : pings;
+  const completed = refs.filter((ref) => {
+    const state = scan.results[pingId(ref)]?.state;
+    return state === "done" || state === "error";
+  }).length;
+  button.textContent = `${completed}/${refs.length}`;
+  button.title = "Остановить сканирование";
+  button.setAttribute("aria-label", "Остановить сканирование");
+  button.dataset.count = `${completed}/${refs.length}`;
+  button.dataset.icon = kind;
+}
+
+function bindScanStopHover(button) {
+  button.addEventListener("mouseenter", () => {
+    if (!button.classList.contains("scan-running")) return;
+    button.textContent = "Стоп";
+    button.classList.add("scan-stop");
+  });
+  button.addEventListener("mouseleave", () => {
+    if (!button.classList.contains("scan-running")) return;
+    button.textContent = button.dataset.count || "";
+    button.classList.remove("scan-stop");
+  });
 }
 
 function emptyState() {
@@ -614,15 +713,27 @@ function buildGroup(g) {
     rb.disabled = refreshing.has(sub.id);
     actions.append(rb);
   }
-  const pg = iconBtn("bolt", "Измерить задержку серверов группы", "", () =>
-    pingRefs(g.servers.map((s) => ({ src: g.id, key: serverKey(s) })))
-  );
+  const pg = iconBtn("bolt", "Измерить задержку серверов группы", "", () => {
+    if (groupScanRunning(g, "ping")) {
+      send({ cmd: "pingStop" });
+      return;
+    }
+    pingRefs(g.servers.map((s) => ({ src: g.id, key: serverKey(s) })));
+  });
   pg.disabled = !n;
+  configureGroupScanButton(pg, g, "ping");
+  bindScanStopHover(pg);
   actions.append(pg);
-  const sp = iconBtn("speed", "Измерить скорость серверов группы", "", () =>
-    speedRefs(g.servers.map((s) => ({ src: g.id, key: serverKey(s) })))
-  );
+  const sp = iconBtn("speed", "Измерить скорость серверов группы", "", () => {
+    if (groupScanRunning(g, "speed")) {
+      send({ cmd: "speedStop" });
+      return;
+    }
+    speedRefs(g.servers.map((s) => ({ src: g.id, key: serverKey(s) })));
+  });
   sp.disabled = !n;
+  configureGroupScanButton(sp, g, "speed");
+  bindScanStopHover(sp);
   actions.append(sp);
   if (sub) actions.append(iconBtn("trash", "Удалить подписку", "danger", () => deleteSub(sub.id)));
 
@@ -644,8 +755,48 @@ function buildGroup(g) {
   body.append(inner);
   wrap.append(body);
 
-  root.append(head, wrap);
+  const progress = buildScanProgress(g);
+  if (progress) root.append(head, progress, wrap);
+  else root.append(head, wrap);
   return root;
+}
+
+function buildScanProgress(g) {
+  const refs = g.servers.map((s) => ({ src: g.id, key: serverKey(s) }));
+  if (!refs.length) return null;
+
+  const pingStates = refs.map((ref) => pings.results[pingId(ref)]?.state);
+  const speedStates = refs.map((ref) => speeds.results[pingId(ref)]?.state);
+  const pingActive = pingStates.some((state) => state === "queued" || state === "measuring");
+  const speedActive = speedStates.some((state) => state === "queued" || state === "measuring");
+
+  const kind = speedActive ? "speed" : "ping";
+  const states = kind === "speed" ? speedStates : pingStates;
+  const completed = states.filter((state) => state === "done" || state === "error").length;
+  const active = states.filter((state) => state === "measuring" || state === "queued").length;
+  const isScanning = pingActive || speedActive;
+  const percent = isScanning ? Math.max(0, Math.min(100, (completed / refs.length) * 100)) : 0;
+
+  const progress = h("div", "scan-progress");
+  progress.classList.add(kind);
+  progress.setAttribute("role", "progressbar");
+  progress.setAttribute("aria-label", kind === "speed" ? "Сканирование скорости" : "Сканирование пинга");
+  progress.setAttribute("aria-valuemin", "0");
+  progress.setAttribute("aria-valuemax", String(refs.length));
+  progress.setAttribute("aria-valuenow", String(completed));
+
+  const label = h("div", "scan-progress-label");
+  label.append(
+    h("span", "", kind === "speed" ? "Сканирование скорости" : "Сканирование пинга"),
+    h("span", "", `${completed} из ${refs.length}${active ? ` · осталось ${active}` : ""}`)
+  );
+
+  const track = h("div", "scan-progress-track");
+  const fill = h("div", "scan-progress-fill");
+  fill.style.width = `${percent}%`;
+  track.append(fill);
+  progress.append(label, track);
+  return progress;
 }
 
 function buildQuota(info) {
@@ -1147,6 +1298,24 @@ async function addFromInput() {
   toast(added ? `Добавлен: ${parsed.name}` : "Этот сервер уже добавлен", { kind: added ? "success" : "info" });
 }
 
+async function addFromClipboard() {
+  if (pasteAddBtn.disabled) return;
+  pasteAddBtn.disabled = true;
+  try {
+    const value = (await navigator.clipboard.readText()).trim();
+    if (!value) {
+      toast("Буфер обмена пуст", { kind: "info" });
+      return;
+    }
+    linkInput.value = value;
+    await addFromInput();
+  } catch (error) {
+    toast(`Не удалось прочитать буфер обмена: ${error?.message || String(error)}`, { kind: "error" });
+  } finally {
+    pasteAddBtn.disabled = false;
+  }
+}
+
 // ---------- подключение ----------
 
 async function onToggle() {
@@ -1424,6 +1593,7 @@ function bindEvents() {
     if (e.key === "Enter") addBypassHost();
   });
   addBtn.addEventListener("click", addFromInput);
+  pasteAddBtn.addEventListener("click", addFromClipboard);
   linkInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addFromInput(); });
 
   sortSelect.addEventListener("change", () => saveSetting({ sort: sortSelect.value }));
@@ -1442,6 +1612,19 @@ function bindEvents() {
     }
     speedRefs(groups().flatMap((g) => g.servers.map((s) => ({ src: g.id, key: serverKey(s) }))));
   });
+
+  for (const button of [pingAllBtn, speedAllBtn]) {
+    button.addEventListener("mouseenter", () => {
+      if (!button.classList.contains("scan-running")) return;
+      button.textContent = "Стоп";
+      button.classList.add("scan-stop");
+    });
+    button.addEventListener("mouseleave", () => {
+      if (!button.classList.contains("scan-running")) return;
+      button.innerHTML = icon(button.dataset.icon === "ping" ? "bolt" : "speed");
+      button.classList.remove("scan-stop");
+    });
+  }
 
   settingsBtn.addEventListener("click", () => setView(inSettings ? "main" : "settings"));
   $("settingsBack").addEventListener("click", () => setView("main"));

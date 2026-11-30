@@ -13,6 +13,14 @@
       <h1>vless-eevee</h1>
     </div>
     <div class="top-right">
+      <span class="shortcut-hint" title="Сочетание клавиш для открытия">Alt+Shift+V</span>
+      <a id="donationLink" class="donation-link"
+         href="https://www.donationalerts.com/r/evangelion31"
+         target="_blank" rel="noopener noreferrer"
+         title="Поддержать проект">
+        <span class="donation-icon" data-icon="heart" aria-hidden="true"></span>
+        <span>Поддержать</span>
+      </a>
       <button id="settingsBtn" class="icon-btn" data-icon="sliders"
               title="Настройки" aria-label="Настройки" aria-pressed="false"></button>
     </div>
@@ -22,7 +30,7 @@
   <div class="app" id="appView">
     <!-- левая колонка: подключение -->
     <aside class="hero">
-      <p class="hero-status" id="heroStatus">Не подключено</p>
+      <p class="hero-status off" id="heroStatus">Не подключено</p>
 
       <button id="toggleBtn" class="power" title="Подключить" aria-label="Подключить" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -33,7 +41,7 @@
 
       <div class="hero-server">
         <div class="hero-hint">Выбранный сервер</div>
-        <div class="hero-name" id="heroName">Сервер не выбран</div>
+        <div class="hero-name skeleton" id="heroName" aria-label="Загрузка выбранного сервера"></div>
         <div class="hero-meta" id="heroMeta"></div>
       </div>
 
@@ -41,7 +49,7 @@
         <button id="ipBtn" class="ghost" title="Проверить текущий IP браузера">Узнать мой IP</button>
         <p class="hint" id="ipResult"></p>
         <button id="siteBypassBtn" class="ghost" disabled>Добавить текущий сайт в исключения</button>
-        <p class="hint" id="siteBypassInfo">Сайт будет открываться напрямую</p>
+        <p class="hint skeleton" id="siteBypassInfo" aria-label="Загрузка исключения для текущего сайта"></p>
         <p class="hint error" id="errorLine"></p>
       </div>
     </aside>
@@ -51,7 +59,10 @@
       <section class="add">
         <input id="linkInput" type="text" spellcheck="false"
                placeholder="Ссылка-подписка или ссылка на прокси" />
-        <button id="addBtn" title="Добавить">+</button>
+        <button id="addBtn" data-icon="link" title="Добавить подписку"
+                aria-label="Добавить подписку"></button>
+        <button id="pasteAddBtn" data-icon="clipboard" title="Добавить из буфера обмена"
+                aria-label="Добавить из буфера обмена"></button>
       </section>
 
       <div class="list-head" id="listHead" hidden>
@@ -64,8 +75,10 @@
           </select>
           <button id="refreshAllBtn" class="icon-btn" data-icon="refresh"
                   title="Обновить все подписки" aria-label="Обновить все подписки"></button>
-          <button id="pingAllBtn" class="ghost small" title="Измерить задержку всех серверов">Пинг всех</button>
-          <button id="speedAllBtn" class="ghost small" title="Измерить скорость всех серверов">Скорость всех</button>
+          <button id="pingAllBtn" class="icon-btn" data-icon="bolt"
+                  title="Измерить задержку всех серверов" aria-label="Измерить задержку всех серверов"></button>
+          <button id="speedAllBtn" class="icon-btn" data-icon="speed"
+                  title="Измерить скорость всех серверов" aria-label="Измерить скорость всех серверов"></button>
         </div>
       </div>
 

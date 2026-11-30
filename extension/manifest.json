@@ -13,7 +13,8 @@
     "privacy",
     "nativeMessaging",
     "alarms",
-    "activeTab"
+    "activeTab",
+    "clipboardRead"
   ],
   "host_permissions": [
     "https://api.ipify.org/*"
@@ -28,6 +29,15 @@
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+V",
+        "mac": "Alt+Shift+V"
+      },
+      "description": "Открыть vless-eevee"
     }
   },
   "icons": {
