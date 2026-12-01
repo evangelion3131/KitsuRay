@@ -171,22 +171,13 @@ jobs:
 
           ## Highlights
 
-          - Rebranded the browser extension, desktop Helper, tray app, installers, and update manager as KitsuRay. Existing vless-eevee installations are migrated during upgrade.
-          - Added English and Russian UI language selection, with English as the default. The update manager and About Project window follow the selected language.
-          - Added a tray menu item to open the proxy core logs folder.
-          - Added browser extension metadata translations for English, Russian, Simplified Chinese, Turkish, Spanish, Brazilian Portuguese, Vietnamese, Indonesian, and German.
-          - Added English and localized README guides with a language switcher.
-          - Fixed Windows upgrades leaving legacy vless-eevee startup entries that could launch the old tray and updater.
-
-          ## Improvements
-
-          - Improved updater release metadata validation and transactional component updates.
-          - Added safer platform-specific installer migration and legacy cleanup.
-          - Persisted running proxy core output under the KitsuRay data directory so it can be opened from the tray.
+          - Isolated proxy-core sessions by Native Messaging client, giving each browser profile its own core process and SOCKS5 port so switching or stopping one does not affect another.
+          - Added a clearly labeled Your.VPN referral card to the empty server list, with website and Telegram links.
+          - Added a separate Chrome Web Store ZIP with the manifest key omitted; the regular extension ZIP retains its key for manual installation.
 
           ## Update
 
-          Installers include the Helper, Worker, updater, and proxy cores. Install the browser extension separately from the Chrome Web Store, or use the ZIP asset for manual installation. macOS packages and portable archives are attached when local builds are available.
+          Installers include the Helper, Worker, updater, and proxy cores. Linux and Windows packages are built by GitHub Actions; macOS installer and portable packages for Intel and Apple Silicon are built locally and attached to the release. Use the Chrome Web Store ZIP for store submission or the regular extension ZIP for manual installation.
 
           ## Установка расширения из архива
 
@@ -213,7 +204,8 @@ jobs:
           | macOS (arm64) | `kitsuray.v{version}.macos.arm64.pkg` |
           | Portable Linux | `kitsuray.linux.<amd64-or-arm64>.portable.tar.gz` |
           | Portable Windows | `kitsuray.windows.x64.portable.zip` |
-          | Browser extension | `kitsuray.extension.zip` |
+          | Chrome Web Store extension | `kitsuray.extension.chrome_web_store.zip` |
+          | Manual-install extension | `kitsuray.extension.zip` |
           | Release verification | `checksums.txt`, `manifest.json` |
 
           ### Версии компонентов
