@@ -88,6 +88,8 @@ python3 scripts/check-extension-theme-flow.py
 python3 scripts/check-extension-theme-tokens.py
 ```
 
+The package and theme checks are source-level checks; run the smallest relevant check while iterating, then the full module or source-check set for cross-cutting changes.
+
 Format Go code with `gofmt -w` on changed `.go` files. There is no repository-configured JavaScript, Python, or Go linter; `go vet ./...` can be run separately inside each Go module.
 
 Installer builds are network-dependent and platform-specific:
@@ -120,3 +122,8 @@ For browser-extension-only changes, load `extension/` as an unpacked MV3 extensi
 - Runtime state is distinct from durable state: `chrome.storage.local` holds schema-v2 data, `chrome.storage.session` holds transient ping/speed measurements, and helper/daemon data belongs in platform-specific data directories.
 - Native protocol changes require matching updates in `extension/background.js`, `helper/main.go`, packaging/native-host manifests, and installer files. A response must remain compatible with protocol version `1` unless the entire versioned protocol is intentionally migrated.
 - Release automation verifies that the Git tag matches the helper and manifest component versions, and publishes Linux amd64/arm64 plus Windows x64 artifacts. macOS `.pkg` builds are local because the workflow excludes macOS runners.
+- The only intentional direct browser fetch is the IP-check flow. Subscription fetching belongs in `background.js -> callHelper("fetchSub") -> helper`.
+- Native-host and proxy-state changes must preserve fail-closed behavior: a local SOCKS5 endpoint remains in the browser if the helper disconnects, and the proxy must never fall back silently to a direct system route.
+- The worker daemon owns one core session per Native Messaging `clientId`; each session has its own process, SOCKS5 port, and temporary runtime directory. Start/stop/status/timeout handling must remain isolated by client.
+- When changing themes, update `extension/themes/registry.js` and all theme CSS required by the registry, then run both `scripts/check-extension-theme-flow.py` and `scripts/check-extension-theme-tokens.py`.
+- Keep OS process, elevation, replacement, tray, and folder-picker code behind the repository's build-tag split. Do not duplicate platform branches in shared files.
