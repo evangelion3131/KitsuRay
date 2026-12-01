@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/png" href="/favicon.ico">
-  <title>Менеджер обновлений — vless-eevee</title>
+  <title>Менеджер обновлений — KitsuRay</title>
   <style>
     :root {
       color-scheme: light;
@@ -81,7 +81,7 @@
     :root[data-theme="macos"][data-theme-mode="light"],
     :root[data-theme="mono"][data-theme-mode="light"] { color-scheme: light; }
     * { box-sizing: border-box; }
-    html:not([data-ui-theme-ready]) body { visibility: hidden; }
+    html:not([data-ui-theme-ready]) body, html:not([data-ui-language-ready]) body { visibility: hidden; }
     :root[data-theme="macos"] { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif; font-size: 13px; font-feature-settings: "kern" 1, "liga" 1; font-variant-numeric: tabular-nums; }
     :root[data-theme="macos"] h1, :root[data-theme="macos"] h2 { font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
     body { margin: 0; background: var(--bg); color: var(--text); }
@@ -137,49 +137,49 @@
   <main>
     <header>
       <div>
-        <h1>Менеджер обновлений</h1>
-        <p>vless-eevee · Worker, ядра и geo-файлы</p>
+        <h1>Update Manager</h1>
+        <p>KitsuRay · Worker, cores and geo files</p>
       </div>
     </header>
 
     <div id="release-source" class="notice" hidden></div>
-    <p class="muted">Расширение обновляется автоматически через
+    <p class="muted">The browser extension updates automatically through
       <a href="https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff" target="_blank" rel="noopener noreferrer">Chrome Web Store</a>.
     </p>
 
     <section class="panel" aria-labelledby="components-title">
-      <h2 id="components-title">Компоненты</h2>
+      <h2 id="components-title">Components</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Компонент</th><th>Установлено</th><th>Доступно</th><th>Статус</th></tr></thead>
+          <thead><tr><th>Component</th><th>Installed</th><th>Available</th><th>Status</th></tr></thead>
           <tbody id="components"></tbody>
         </table>
       </div>
       <p id="install-path" class="muted"></p>
       <label class="extension-setting">
         <input id="use-unpacked-extension" type="checkbox">
-        <span>Использовать распакованное расширение</span>
+        <span>Use an unpacked extension</span>
       </label>
       <div class="path-row">
-        <input id="unpacked-extension-path" type="text" placeholder="/путь/к/распакованному/расширению" aria-label="Путь к распакованному расширению">
-        <button id="browse-extension-path" class="secondary" type="button" disabled>Обзор…</button>
-        <button id="save-extension-config" class="secondary" type="button" disabled>Сохранить путь</button>
+        <input id="unpacked-extension-path" type="text" placeholder="/path/to/unpacked/extension" aria-label="Path to unpacked extension">
+        <button id="browse-extension-path" class="secondary" type="button" disabled>Browse…</button>
+        <button id="save-extension-config" class="secondary" type="button" disabled>Save path</button>
       </div>
       <div id="install-permission-notice" class="notice" hidden>
-        Нужны права администратора для обновления системной папки установки.
+        Updating the system installation directory requires administrator approval.
       </div>
       <div class="actions">
-        <button id="check">Проверить</button>
-        <button id="apply" disabled>Продолжить</button>
-        <button id="cancel-elevation" class="secondary" hidden>Отмена</button>
+        <button id="check">Check</button>
+        <button id="apply" disabled>Update</button>
+        <button id="cancel-elevation" class="secondary" hidden>Cancel</button>
       </div>
-      <div id="progress" aria-label="Прогресс обновления"><span></span></div>
-      <p id="message" aria-live="polite">Загрузка состояния…</p>
-      <pre id="log" aria-label="Журнал обновления"></pre>
+      <div id="progress" aria-label="Update progress"><span></span></div>
+      <p id="message" aria-live="polite">Loading status…</p>
+      <pre id="log" aria-label="Update log"></pre>
     </section>
 
     <section class="panel" id="release-notes-panel" hidden>
-      <h2>Заметки к релизу</h2>
+      <h2>Release notes</h2>
       <p id="notes"></p>
     </section>
   </main>
@@ -188,6 +188,8 @@
     const uiThemeNames = ["classic", "macos", "gamer-neon", "anime", "mono"];
     const uiThemeModes = ["system", "light", "dark"];
     const themeQuery = new URLSearchParams(location.search);
+    const uiLanguage = themeQuery.get("lang") === "ru" ? "ru" : "en";
+    document.documentElement.lang = uiLanguage;
     const uiTheme = uiThemeNames.includes(themeQuery.get("theme")) ? themeQuery.get("theme") : "classic";
     const uiMode = uiThemeModes.includes(themeQuery.get("mode")) ? themeQuery.get("mode") :
       (uiTheme === "classic" || uiTheme === "gamer-neon" ? "dark" : uiTheme === "anime" ? "light" : "system");
@@ -195,11 +197,169 @@
     document.documentElement.dataset.themeMode = uiTheme === "classic" || uiTheme === "gamer-neon" ? "dark" :
       uiTheme === "anime" ? "light" : uiMode;
     document.documentElement.dataset.uiThemeReady = "true";
+    const ruToEn = {
+      "Менеджер обновлений — KitsuRay": "Update Manager — KitsuRay",
+      "KitsuRay · Worker, ядра и geo-файлы": "KitsuRay · Worker, cores and geo files",
+      "Менеджер обновлений": "Update Manager",
+      "Расширение обновляется автоматически через": "The browser extension updates automatically through",
+      "Компоненты": "Components",
+      "Компонент": "Component",
+      "Установлено": "Installed",
+      "Доступно": "Available",
+      "Статус": "Status",
+      "Использовать распакованное расширение": "Use an unpacked extension",
+      "Путь к распакованному расширению": "Path to unpacked extension",
+      "Обзор…": "Browse…",
+      "Сохранить путь": "Save path",
+      "Для обновления системной папки потребуется подтверждение администратора.": "Updating the system installation directory requires administrator approval.",
+      "Проверить": "Check",
+      "Обновить": "Update",
+      "Отмена": "Cancel",
+      "Прогресс обновления": "Update progress",
+      "Загрузка состояния…": "Loading status…",
+      "Журнал обновления": "Update log",
+      "Заметки к релизу": "Release notes",
+      "Актуально": "Up to date",
+      "Доступно обновление": "Update available",
+      "Обновлено": "Updated",
+      "Нет прав на запись": "Write permission denied",
+      "Ошибка": "Error",
+      "Неизвестно": "Unknown",
+      "Не проверено": "Not checked",
+      "Доступны обновления.": "Updates are available.",
+      "Установленные компоненты актуальны.": "Installed components are up to date.",
+      "Папка установки:": "Installation directory:",
+      "запись доступна": "writable",
+      "потребуется подтверждение администратора при обновлении": "administrator approval will be required to update",
+      "Нажмите «Проверить», чтобы найти обновления.": "Click “Check” to look for updates.",
+      "Проверяю доступные обновления…": "Checking for updates…",
+      "Проверка завершена: есть обновления.": "Check complete: updates are available.",
+      "Проверка завершена: обновлений нет.": "Check complete: no updates available.",
+      "Запускаю обновление…": "Starting update…",
+      "Обновление…": "Updating…",
+      "Обновление завершено.": "Update complete.",
+      "Обновление отменено.": "Update cancelled.",
+      "Обновление отменено: нужны права администратора": "Update cancelled: administrator approval is required.",
+      "Нет прав на запись в папку установки. Другие доступные компоненты обработаны отдельно.": "No write permission for the installation directory. Other available components were handled separately.",
+      "Файл занят другим процессом: завершите запущенный Worker и повторите обновление.": "File is in use: stop the running Worker and retry the update.",
+      "Диск или папка установки доступны только для чтения.": "The disk or installation directory is read-only.",
+      "Недостаточно свободного места для обновления.": "Not enough free disk space to update.",
+      "Не удалось записать журнал: ": "Could not write log: ",
+      "Ошибка сервера.": "Server error.",
+      "Настройка распакованного расширения сохранена.": "Unpacked extension settings saved.",
+      "Выбор папки отменён.": "Folder selection cancelled.",
+      "Нет pkexec. Установите polkit или выполните обновление через sudo.": "pkexec is unavailable. Install polkit or run the update with sudo.",
+      "Контрольная сумма SHA-256 не совпадает. Файл релиза повреждён или изменён.": "SHA-256 checksum mismatch. The release file is corrupted or has been modified.",
+      "Для файла релиза отсутствует контрольная сумма SHA-256.": "The release file has no SHA-256 checksum.",
+      "Источник релиза должен использовать HTTPS или разрешённый адрес HTTP на localhost.": "The release source must use HTTPS or an allowed localhost HTTP address.",
+      "Нет прав на запись": "Write permission denied",
+      "Не проверено": "Not checked",
+      "В релизе нет manifest.json: релиз не содержит файлов для обновления": "The release has no manifest.json and contains no update files.",
+      "В релизе нет checksums.txt: невозможно проверить SHA-256": "The release has no checksums.txt; SHA-256 cannot be verified.",
+      "Неверный URL источника релизов. Используйте HTTPS или HTTP на 127.0.0.1, localhost либо ::1.": "Invalid release source URL. Use HTTPS or HTTP on 127.0.0.1, localhost, or ::1.",
+      "Источник перенаправляет на запрещённый HTTP-адрес. Используйте HTTPS или разрешённый loopback-адрес.": "The source redirects to a disallowed HTTP address. Use HTTPS or an allowed loopback address.",
+      "Не удалось получить сведения о последнем GitHub-релизе. Проверьте подключение к интернету.": "Could not fetch the latest GitHub release. Check your internet connection.",
+      "Файл релиза не найден. Проверьте состав тестового релиза и его каталог.": "Release file not found. Check the test release files and directory.",
+      "В релизе отсутствует portable-архив для этой платформы.": "The release has no portable archive for this platform.",
+      "Не удалось скачать portable-архив релиза.": "Could not download the release portable archive.",
+      "Обновление отменено: нужны права администратора": "Update cancelled: administrator approval is required.",
+      "Выбор папки отменён.": "Folder selection cancelled.",
+      "Обновление распакованного расширения": "Updating unpacked extension",
+      "Нужны права администратора": "Administrator approval is required",
+      "Путь к распакованному расширению некорректен": "The unpacked extension path is invalid",
+      "Папка расширения некорректна": "The extension directory is invalid",
+      "manifest.json расширения некорректен": "The extension manifest.json is invalid",
+      "Сохранить путь": "Save path",
+      "Менеджер обновлений": "Update Manager",
+      "/путь/к/распакованному/расширению": "/path/to/unpacked/extension",
+      "укажите путь к распакованному расширению": "Specify the unpacked extension path",
+      "папка распакованного расширения некорректна": "The unpacked extension directory is invalid",
+      "manifest.json распакованного расширения некорректен": "The unpacked extension manifest.json is invalid",
+      "папка расширения некорректна": "The extension directory is invalid",
+      "manifest.json расширения некорректен": "The extension manifest.json is invalid",
+      "целевой путь распакованного расширения некорректен": "The unpacked extension target path is invalid",
+      "распакованное расширение содержит символическую ссылку": "The unpacked extension contains a symbolic link",
+      "распакованное расширение содержит не-файл": "The unpacked extension contains a non-file",
+      "manifest.json расширения отсутствует": "The extension manifest.json is missing",
+      "версия распакованного расширения": "Unpacked extension version",
+      "версия manifest.json расширения некорректна": "The extension manifest.json version is invalid"
+    };
+    const enToRu = Object.fromEntries(Object.entries(ruToEn).map(([ru, en]) => [en, ru]));
+    const textPatterns = uiLanguage === "en" ? [
+      [/^Тестовый источник релизов: (.+)$/, "Test release source: $1"],
+      [/^Папка установки: (.+) · (.+)$/, "Installation directory: $1 · $2"],
+      [/^Нет прав на запись для компонентов: (.+)\. Проверьте доступ к соответствующей папке\.$/, "No write permission for components: $1. Check access to the relevant directory."],
+      [/^Обновление завершилось с кодом (\d+)\.$/, "Update finished with exit code $1."],
+      [/^Не удалось записать журнал: (.+)$/, "Could not write log: $1"],
+      [/^Некорректное событие: (.+)$/, "Invalid event: $1"],
+      [/^Поток событий недоступен: HTTP (\d+)$/, "Event stream unavailable: HTTP $1"],
+      [/^Ответ сервера не является JSON \(HTTP (\d+)\)$/, "Server response is not JSON (HTTP $1)"],
+      [/^Ошибка HTTP (\d+)$/, "HTTP error $1"],
+      [/^проверить папку распакованного расширения: (.+)$/, "Could not inspect unpacked extension directory: $1"],
+      [/^не найден manifest\.json распакованного расширения: (.+)$/, "Unpacked extension manifest.json not found: $1"],
+      [/^прочитать manifest\.json расширения: (.+)$/, "Could not read extension manifest.json: $1"],
+      [/^версия распакованного расширения: (.+)$/, "Unpacked extension version: $1"],
+      [/^распакованное расширение содержит символическую ссылку: (.+)$/, "The unpacked extension contains a symbolic link: $1"],
+      [/^распакованное расширение содержит не-файл: (.+)$/, "The unpacked extension contains a non-file: $1"]
+    ] : [
+      [/^Test release source: (.+)$/, "Тестовый источник релизов: $1"],
+      [/^Installation directory: (.+) · (.+)$/, "Папка установки: $1 · $2"],
+      [/^No write permission for components: (.+)\. Check access to the relevant directory\.$/, "Нет прав на запись для компонентов: $1. Проверьте доступ к соответствующей папке."],
+      [/^Update finished with exit code (\d+)\.$/, "Обновление завершилось с кодом $1."],
+      [/^Could not write log: (.+)$/, "Не удалось записать журнал: $1"],
+      [/^Invalid event: (.+)$/, "Некорректное событие: $1"],
+      [/^Event stream unavailable: HTTP (\d+)$/, "Поток событий недоступен: HTTP $1"],
+      [/^Server response is not JSON \(HTTP (\d+)\)$/, "Ответ сервера не является JSON (HTTP $1)"],
+      [/^HTTP error (\d+)$/, "Ошибка HTTP $1"],
+      [/^Could not inspect unpacked extension directory: (.+)$/, "проверить папку распакованного расширения: $1"],
+      [/^Unpacked extension manifest\.json not found: (.+)$/, "не найден manifest.json распакованного расширения: $1"],
+      [/^Could not read extension manifest\.json: (.+)$/, "прочитать manifest.json расширения: $1"],
+      [/^Unpacked extension version: (.+)$/, "версия распакованного расширения: $1"],
+      [/^The unpacked extension contains a symbolic link: (.+)$/, "распакованное расширение содержит символическую ссылку: $1"],
+      [/^The unpacked extension contains a non-file: (.+)$/, "распакованное расширение содержит не-файл: $1"]
+    ];
+    const localize = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.nodeValue.trim();
+        const dictionary = uiLanguage === "en" ? ruToEn : enToRu;
+        if (dictionary[text]) {
+          node.nodeValue = node.nodeValue.replace(text, dictionary[text]);
+          return;
+        }
+        for (const [pattern, replacement] of textPatterns) {
+          if (pattern.test(text)) {
+            node.nodeValue = node.nodeValue.replace(text, text.replace(pattern, replacement));
+            break;
+          }
+        }
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const dictionary = uiLanguage === "en" ? ruToEn : enToRu;
+      for (const attr of ["aria-label", "placeholder", "title"]) {
+        const text = node.getAttribute(attr);
+        if (text && dictionary[text]) node.setAttribute(attr, dictionary[text]);
+      }
+      for (const child of node.childNodes) localize(child);
+    };
+    localize(document.body);
+    const titleDictionary = uiLanguage === "en" ? ruToEn : enToRu;
+    document.title = titleDictionary[document.title] || document.title;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "characterData" || record.type === "attributes") localize(record.target);
+        else for (const node of record.addedNodes) localize(node);
+      }
+    }).observe(document.body, {
+      childList: true, characterData: true, subtree: true,
+      attributes: true, attributeFilter: ["aria-label", "placeholder", "title"]
+    });
+    document.documentElement.dataset.uiLanguageReady = "true";
     const token = new URLSearchParams(location.search).get("t") || "";
     const names = [
       ["helper", "Worker"], ["xray", "Xray"], ["sing-box", "sing-box"],
       ["mihomo", "Mihomo"], ["geoip", "geoip.dat"], ["geosite", "geosite.dat"],
-      ["extension", "Расширение"]
+      ["extension", "Extension"]
     ];
     const installed = {};
     const knownErrors = [
@@ -214,6 +374,7 @@
       ["refusing non-HTTPS URL", "Источник релиза должен использовать HTTPS или разрешённый адрес HTTP на localhost."],
       ["fetch latest release:", "Не удалось получить сведения о последнем GitHub-релизе. Проверьте подключение к интернету."],
       ["HTTP 404", "Файл релиза не найден. Проверьте состав тестового релиза и его каталог."],
+      ["release has no", "В релизе отсутствует portable-архив для этой платформы."],
       ["download portable archive:", "Не удалось скачать portable-архив релиза."],
       ["pkexec не установлен", "Нет pkexec. Установите polkit или выполните обновление через sudo."],
       ["Обновление отменено", "Обновление отменено: нужны права администратора"],
@@ -240,9 +401,9 @@
       return value;
     };
     const statusText = (status) => ({
-      up_to_date: "Актуально", update_available: "Доступно обновление",
-      updated: "Обновлено", permission_denied: "Нет прав на запись",
-      failed: "Ошибка", unknown: "Неизвестно"
+      up_to_date: "Up to date", update_available: "Update available",
+      updated: "Updated", permission_denied: "Write permission denied",
+      failed: "Error", unknown: "Unknown"
     }[status] || status || "Не проверено");
     const setMessage = (text, isError = false) => {
       $("message").textContent = text;
@@ -315,9 +476,9 @@
         log(result.error);
         setMessage(friendlyError(result.error), true);
       } else if (updateAvailable) {
-        setMessage("Доступны обновления.");
+        setMessage("Updates are available.");
       } else {
-        setMessage("Установленные компоненты актуальны.");
+        setMessage("Installed components are up to date.");
       }
     };
     const loadStatus = async () => {
@@ -338,21 +499,19 @@
       renderRows(initialStatuses);
       const appWritable = ["helper", "xray", "sing-box", "mihomo", "geoip", "geosite"]
         .every((key) => status.writable && status.writable[key]);
-      $("install-path").textContent = `Папка установки: ${status.directory || "—"} · ${appWritable ? "запись доступна" : "нет прав на запись"}`;
+      $("install-path").textContent = `Installation directory: ${status.directory || "—"} · ${appWritable ? "writable" : "administrator approval will be required to update"}`;
       $("install-permission-notice").hidden = appWritable;
-      $("cancel-elevation").hidden = appWritable;
-      const denied = Object.entries(status.writable || {}).filter(([, writable]) => !writable);
-      if (denied.length) log("Нет прав на запись: " + denied.map(([key]) => key).join(", "));
-      setMessage("Нажмите «Проверить», чтобы найти обновления.");
+      $("cancel-elevation").hidden = true;
+      setMessage("Click “Check” to look for updates.");
     };
     const checkUpdates = async () => {
       if (operationRunning) return;
       $("check").disabled = true;
-      setMessage("Проверяю доступные обновления…");
+      setMessage("Checking for updates…");
       try {
         const result = await api("/api/check", "POST", {});
         showResult(result);
-        if (!result.error) log(updateAvailable ? "Проверка завершена: есть обновления." : "Проверка завершена: обновлений нет.");
+        if (!result.error) log(updateAvailable ? "Check complete: updates are available." : "Check complete: no updates available.");
       } catch (error) {
         setMessage(friendlyError(error.message), true);
         log(error.message);
@@ -369,7 +528,7 @@
     const applyUpdates = async () => {
       if (!updateAvailable || operationRunning) return;
       updateProgress(true);
-      setMessage("Запускаю обновление…");
+      setMessage("Starting update…");
       try {
         await api("/api/apply", "POST", {});
       } catch (error) {
@@ -380,15 +539,15 @@
     };
     const handleEvent = (name, data) => {
       if (name === "progress") {
-        log(data.message || "Обновление…");
-        setMessage(data.message || "Обновление…");
+        log(data.message || "Updating…");
+        setMessage(data.message || "Updating…");
       } else if (name === "complete") {
         updateProgress(false);
         const result = data.result || {};
         showResult(result);
         const code = Number(data.exit_code || 0);
         if (code === 9) {
-          setMessage("Обновление отменено: нужны права администратора", true);
+          setMessage("Update cancelled: administrator approval is required.", true);
           $("cancel-elevation").hidden = false;
         } else if (code === 5) {
           const components = result.components || {};
@@ -406,17 +565,17 @@
           }
           setMessage(denied.length
             ? `Нет прав на запись для компонентов: ${denied.join(", ")}. Проверьте доступ к соответствующей папке.`
-            : "Нет прав на запись в папку установки. Другие доступные компоненты обработаны отдельно.", true);
+            : "No write permission for the installation directory. Other available components were handled separately.", true);
         } else if (code === 6) {
-          setMessage("Файл занят другим процессом: завершите запущенный Worker и повторите обновление.", true);
+          setMessage("File is in use: stop the running Worker and retry the update.", true);
         } else if (code === 7) {
-          setMessage("Диск или папка установки доступны только для чтения.", true);
+          setMessage("The disk or installation directory is read-only.", true);
         } else if (code === 8) {
-          setMessage("Недостаточно свободного места для обновления.", true);
+          setMessage("Not enough free disk space to update.", true);
         } else if (code !== 0 && code !== 1) {
           setMessage(friendlyError(result.error || `Обновление завершилось с кодом ${code}.`), true);
         }
-        log(code === 0 || code === 1 ? "Обновление завершено." : `Обновление завершилось с кодом ${code}.`);
+        log(code === 0 || code === 1 ? "Update complete." : `Update finished with exit code ${code}.`);
       } else if (name === "log_error") {
         log("Не удалось записать журнал: " + data.error);
       } else if (name === "log") {
@@ -494,7 +653,7 @@
     $("cancel-elevation").addEventListener("click", () => {
       if (operationRunning) return;
       $("cancel-elevation").hidden = true;
-      setMessage("Обновление отменено.");
+      setMessage("Update cancelled.");
     });
     readEvents();
     loadStatus().catch((error) => {

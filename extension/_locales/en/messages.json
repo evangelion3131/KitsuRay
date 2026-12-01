@@ -1,0 +1,14 @@
+{
+  "extension_name": {
+    "message": "KitsuRay"
+  },
+  "extension_description": {
+    "message": "Browser-only proxy: VLESS, VMess, Trojan, Shadowsocks, and other protocols. Your system settings remain unchanged."
+  },
+  "extension_short_description": {
+    "message": "Browser proxy client with support for multiple protocols"
+  },
+  "open_kitsuray": {
+    "message": "Open KitsuRay"
+  }
+}

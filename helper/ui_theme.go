@@ -22,8 +22,8 @@ func saveUIThemePreference(name, mode string) error {
 	if err != nil {
 		return fmt.Errorf("get UI theme config directory: %w", err)
 	}
-	configDir = filepath.Join(configDir, "vless-eevee")
-	if err := os.MkdirAll(configDir, 0700); err != nil {
+	configDir, err = appDirectory(filepath.Join(configDir, appDirectoryName))
+	if err != nil {
 		return fmt.Errorf("create UI theme config directory: %w", err)
 	}
 	return writeUIThemePreference(filepath.Join(configDir, "ui-theme.json"), uiThemePreference{Name: name, Mode: mode})

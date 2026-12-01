@@ -32,8 +32,12 @@ func TestUIThemeConfigDirectoryFallsBackToCurrentUsersHome(t *testing.T) {
 	if got != want {
 		t.Fatalf("theme config directory = %q, want %q", got, want)
 	}
-	if got := resolvedConfigDirectory(); got != filepath.Join(want, "vless-eevee") {
-		t.Fatalf("resolved tray config directory = %q, want %q", got, filepath.Join(want, "vless-eevee"))
+	gotDirectory, err := resolvedConfigDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDirectory != filepath.Join(want, "kitsuray") {
+		t.Fatalf("resolved tray config directory = %q, want %q", gotDirectory, filepath.Join(want, "kitsuray"))
 	}
 }
 
@@ -68,10 +72,13 @@ func TestReadUIThemePreferenceUsesSavedUserConfig(t *testing.T) {
 	if got != (uiThemePreference{Name: "anime", Mode: "light"}) {
 		t.Fatalf("read UI theme preference = %+v", got)
 	}
+	if _, err := os.Stat(filepath.Join(preferenceDir, "kitsuray", "ui-theme.json")); err != nil {
+		t.Fatalf("legacy theme preference was not migrated: %v", err)
+	}
 }
 
-func TestTrayMenuHasExactlyThreeItems(t *testing.T) {
-	want := []string{"Менеджер обновлений", "О программе", "Выход"}
+func TestTrayMenuHasLogsItem(t *testing.T) {
+	want := []string{"Update Manager", "About Project", "Logs", "Exit"}
 	if len(trayMenuLabels) != len(want) {
 		t.Fatalf("tray menu has %d items, want %d", len(trayMenuLabels), len(want))
 	}
@@ -79,6 +86,27 @@ func TestTrayMenuHasExactlyThreeItems(t *testing.T) {
 		if trayMenuLabels[index] != label {
 			t.Errorf("tray menu item %d = %q, want %q", index, trayMenuLabels[index], label)
 		}
+	}
+}
+
+func TestTrayMenuLabelsFollowLanguage(t *testing.T) {
+	want := [4]string{"Менеджер обновлений", "О проекте", "Логи", "Выход"}
+	if got := trayMenuLabelsForLanguage("ru"); got != want {
+		t.Fatalf("trayMenuLabelsForLanguage(ru) = %v, want %v", got, want)
+	}
+	if got := trayMenuLabelsForLanguage("en"); got != trayMenuLabels {
+		t.Fatalf("trayMenuLabelsForLanguage(en) = %v, want %v", got, trayMenuLabels)
+	}
+}
+
+func TestCoreLogsDirectoryUsesWorkerDataDir(t *testing.T) {
+	got, err := coreLogsDirectory(filepath.Join("var", "lib", "kitsuray"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join("var", "lib", "kitsuray", "logs")
+	if got != want {
+		t.Fatalf("coreLogsDirectory() = %q, want %q", got, want)
 	}
 }
 
@@ -107,7 +135,7 @@ func TestRenderAboutPage(t *testing.T) {
 	}
 	text := string(page)
 	for _, expected := range []string{
-		"vless-eevee 🦊",
+		"KitsuRay 🦊",
 		"Private proxy. Just for your browser.",
 		"Windows · macOS · Linux",
 		`src="about.png"`,
@@ -130,8 +158,21 @@ func TestRenderAboutPageUsesSelectedTheme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(page), `<html lang="ru" data-theme="anime" data-theme-mode="light">`) {
+	if !strings.Contains(string(page), `<html lang="en" data-language="en" data-theme="anime" data-theme-mode="light">`) {
 		t.Fatal("about page does not include selected theme")
+	}
+}
+
+func TestRenderAboutPageUsesSelectedLanguage(t *testing.T) {
+	page, err := renderAboutPageWithLanguage("1.2.3", "about.png", uiThemePreference{Name: "anime", Mode: "light"}, "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(page)
+	if !strings.Contains(text, `<html lang="ru" data-language="ru"`) ||
+		!strings.Contains(text, "Download the latest version") ||
+		!strings.Contains(text, "О проекте — KitsuRay") {
+		t.Fatal("about page does not include the selected language and translations")
 	}
 }
 
@@ -160,6 +201,23 @@ func TestAddThemeQuerySupportsClassic(t *testing.T) {
 	}
 	if parsed.Query().Get("theme") != "classic" || parsed.Query().Get("mode") != "dark" {
 		t.Fatalf("Classic theme URL query = %q", parsed.RawQuery)
+	}
+}
+
+func TestAddLanguageQueryPreservesExistingQuery(t *testing.T) {
+	got, err := addLanguageQuery("http://127.0.0.1:43210/?t=secret", "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Get("t") != "secret" || parsed.Query().Get("lang") != "ru" {
+		t.Fatalf("language URL query = %q", parsed.RawQuery)
+	}
+	if _, err := addLanguageQuery("http://127.0.0.1:43210/", "fr"); err == nil {
+		t.Fatal("addLanguageQuery accepted unsupported language")
 	}
 }
 

@@ -1,0 +1,14 @@
+{
+  "extension_name": {
+    "message": "KitsuRay"
+  },
+  "extension_description": {
+    "message": "仅代理浏览器流量：VLESS、VMess、Trojan、Shadowsocks 等协议。不会更改系统设置。"
+  },
+  "extension_short_description": {
+    "message": "支持多种协议的浏览器代理客户端"
+  },
+  "open_kitsuray": {
+    "message": "打开 KitsuRay"
+  }
+}

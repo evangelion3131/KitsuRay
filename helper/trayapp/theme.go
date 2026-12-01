@@ -17,11 +17,11 @@ type uiThemePreference struct {
 }
 
 func readUIThemePreference() (uiThemePreference, error) {
-	configDir, err := uiThemeConfigDirectory()
+	configDir, err := resolvedConfigDirectory()
 	if err != nil {
 		return uiThemePreference{}, fmt.Errorf("get UI theme config directory: %w", err)
 	}
-	path := filepath.Join(configDir, "vless-eevee", "ui-theme.json")
+	path := filepath.Join(configDir, "ui-theme.json")
 	contents, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return uiThemePreference{Name: "classic", Mode: "dark"}, nil
@@ -37,6 +37,27 @@ func readUIThemePreference() (uiThemePreference, error) {
 		return uiThemePreference{}, fmt.Errorf("invalid UI theme %q with mode %q", preference.Name, preference.Mode)
 	}
 	return preference, nil
+}
+
+func resolvedConfigDirectory() (string, error) {
+	configDir, err := uiThemeConfigDirectory()
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(configDir, "kitsuray")
+	legacyDirectory := filepath.Join(configDir, "vless-eevee")
+	if _, err := os.Stat(directory); os.IsNotExist(err) {
+		if _, legacyErr := os.Stat(legacyDirectory); legacyErr == nil {
+			if err := os.Rename(legacyDirectory, directory); err != nil {
+				return "", fmt.Errorf("migrate UI theme config directory: %w", err)
+			}
+		} else if !os.IsNotExist(legacyErr) {
+			return "", fmt.Errorf("inspect legacy UI theme config directory: %w", legacyErr)
+		}
+	} else if err != nil {
+		return "", fmt.Errorf("inspect UI theme config directory: %w", err)
+	}
+	return directory, nil
 }
 
 func uiThemeConfigDirectory() (string, error) {
@@ -96,6 +117,20 @@ func addThemeQuery(rawURL string, theme uiThemePreference) (string, error) {
 	query := parsed.Query()
 	query.Set("theme", theme.Name)
 	query.Set("mode", theme.Mode)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
+}
+
+func addLanguageQuery(rawURL, language string) (string, error) {
+	if language != "en" && language != "ru" {
+		return "", fmt.Errorf("invalid UI language %q", language)
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("parse UI URL: %w", err)
+	}
+	query := parsed.Query()
+	query.Set("lang", language)
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }

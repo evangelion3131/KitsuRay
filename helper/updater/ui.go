@@ -143,7 +143,7 @@ func newUIApplication(options operationOptions, host, token string) *uiApplicati
 }
 
 func runUICommand(arguments []string, stdout, stderr *os.File) int {
-	flags := flag.NewFlagSet("vless-eevee-updater ui", flag.ContinueOnError)
+	flags := flag.NewFlagSet("kitsuray-updater ui", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
 	extensionDir := flags.String("extension-dir", "", "путь к распакованному расширению")
@@ -170,12 +170,11 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	}
 	resolvedConfigDir := *configDir
 	if resolvedConfigDir == "" {
-		userConfig, err := os.UserConfigDir()
+		resolvedConfigDir, err = defaultAppConfigDir()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitPermission
 		}
-		resolvedConfigDir = filepath.Join(userConfig, "vless-eevee")
 	}
 	resolvedConfigDir, err = filepath.Abs(resolvedConfigDir)
 	if err != nil {

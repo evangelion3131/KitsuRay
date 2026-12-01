@@ -312,15 +312,21 @@ func TestUIHasTestSourceBannerAndPermissionNotice(t *testing.T) {
 	page := string(updaterUIPage)
 	for _, text := range []string{
 		"Тестовый источник релизов:",
-		"Нужны права администратора для обновления системной папки установки",
-		"Использовать распакованное расширение",
-		`placeholder="/путь/к/распакованному/расширению"`,
+		"Updating the system installation directory requires administrator approval.",
+		`<button id="apply" disabled>Update</button>`,
+		"Use an unpacked extension",
+		`placeholder="/path/to/unpacked/extension"`,
 		"В релизе нет manifest.json: релиз не содержит файлов для обновления",
+		`const uiLanguage = themeQuery.get("lang") === "ru" ? "ru" : "en";`,
+		`"Использовать распакованное расширение": "Use an unpacked extension"`,
 		`<link rel="icon" type="image/png" href="/favicon.ico">`,
 	} {
 		if !strings.Contains(page, text) {
 			t.Errorf("embedded UI is missing %q", text)
 		}
+	}
+	if strings.Contains(page, ">Продолжить</button>") {
+		t.Fatal("update button still says Продолжить")
 	}
 	if strings.Contains(page, "loadStatus().then(checkUpdates)") {
 		t.Fatal("opening the UI should not automatically check for updates")
@@ -486,9 +492,10 @@ func TestUIHeartbeatShutdownWaitsForUpdate(t *testing.T) {
 
 func TestUpdaterUIPageIsEmbeddedAndOffline(t *testing.T) {
 	page := string(updaterUIPage)
-	if !strings.Contains(page, `<html lang="ru">`) ||
+	if !strings.Contains(page, `<html lang="en">`) ||
 		!strings.Contains(page, "prefers-color-scheme") ||
-		!strings.Contains(page, "Расширение обновляется автоматически через") {
+		!strings.Contains(page, "The browser extension updates automatically through") ||
+		!strings.Contains(page, "document.documentElement.lang = uiLanguage") {
 		t.Fatal("embedded updater page is missing required UI features")
 	}
 	if strings.Count(page, "https://") != 1 ||

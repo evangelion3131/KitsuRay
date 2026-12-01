@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "embed"
@@ -21,9 +22,6 @@ import (
 
 //go:embed icon.png
 var icon []byte
-
-//go:embed icon-template.png
-var templateIcon []byte
 
 //go:embed icon.ico
 var windowsIcon []byte
@@ -36,14 +34,15 @@ var appVersion = "0.0.0"
 const aboutWindowSize = "450,545"
 const managerWindowSize = "980,760"
 
-var trayMenuLabels = [...]string{"Менеджер обновлений", "О программе", "Выход"}
+var trayMenuLabels = [...]string{"Update Manager", "About Project", "Logs", "Exit"}
+var trayLanguage atomic.Bool
 
 var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype html>
-<html lang="ru" data-theme="{{.Theme.Name}}" data-theme-mode="{{.Theme.Mode}}">
+<html lang="{{.Language}}" data-language="{{.Language}}" data-theme="{{.Theme.Name}}" data-theme-mode="{{.Theme.Mode}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>О программе — vless-eevee</title>
+  <title>About Project — KitsuRay</title>
   <style>
     :root { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif; font-size: 13px; font-feature-settings: "kern" 1, "liga" 1; font-variant-numeric: tabular-nums; color: var(--text); background: var(--bg); --bg: #f5f5f7; --panel: #fff; --text: #1d1d1f; --muted: #636366; --line: rgba(0,0,0,.1); --accent: #2ecc8f; --accent-text: #06192d; --accent-foreground: #2ecc8f; --soft: rgba(10,132,255,.12); --logo-shadow: 0 12px 30px rgba(28,35,50,.12); }
     :root[data-theme="classic"] { color-scheme: dark; --bg: #0c0e12; --panel: #151922; --text: #eef0f4; --muted: #7d8594; --line: #252b37; --accent: #2ecc8f; --accent-text: #06281b; --accent-foreground: #2ecc8f; --soft: rgba(46,204,143,.12); --logo-shadow: 0 12px 30px rgba(0,0,0,.4); }
@@ -79,23 +78,43 @@ var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype htm
 </head>
 <body>
   <main>
-    <img class="logo" src="{{.IconURL}}" alt="vless-eevee">
-    <h1>vless-eevee 🦊</h1>
+    <img class="logo" src="{{.IconURL}}" alt="KitsuRay">
+    <h1>KitsuRay 🦊</h1>
     <p class="tagline">Private proxy. Just for your browser.</p>
-    <p class="description">Лёгкий VLESS-прокси для Chrome, Brave и Chromium. Подключайтесь к своим серверам прямо в браузере — остальные приложения продолжают работать через обычное соединение.</p>
+    <p class="description">A lightweight VLESS proxy for Chrome, Brave, and Chromium. Connect to your servers in the browser while your other apps continue using their regular connection.</p>
     <div class="badges">
       <span class="badge">Windows · macOS · Linux</span>
       <span class="badge">Chrome · Brave · Chromium</span>
       <span class="badge">VLESS</span>
-      <span class="badge">Только для браузера</span>
+      <span class="badge">Browser only</span>
     </div>
     <div class="actions">
-      <a class="button" href="https://github.com/evangelion3131/vless-extension/releases">Скачать последнюю версию</a>
-      <a class="button secondary" href="https://github.com/evangelion3131/vless-extension">Проект на GitHub</a>
+      <a class="button" href="https://github.com/evangelion3131/vless-extension/releases">Download the latest version</a>
+      <a class="button secondary" href="https://github.com/evangelion3131/vless-extension">Project on GitHub</a>
     </div>
-    <p class="version">Версия helper: {{.Version}}</p>
+    <p class="version">Helper version: {{.Version}}</p>
   </main>
   <script>
+    if (document.documentElement.dataset.language === "ru") {
+      const translations = new Map([
+        ["About Project — KitsuRay", "О проекте — KitsuRay"],
+        ["Private proxy. Just for your browser.", "Приватный прокси. Только для браузера."],
+        ["A lightweight VLESS proxy for Chrome, Brave, and Chromium. Connect to your servers in the browser while your other apps continue using their regular connection.", "Лёгкий VLESS-прокси для Chrome, Brave и Chromium. Подключайтесь к своим серверам прямо в браузере — остальные приложения продолжают работать через обычное соединение."],
+        ["Browser only", "Только для браузера"],
+        ["Download the latest version", "Скачать последнюю версию"],
+        ["Project on GitHub", "Проект на GitHub"],
+        ["Helper version:", "Версия helper:"]
+      ]);
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const text = node.nodeValue.trim();
+        if (translations.has(text)) {
+          node.nodeValue = node.nodeValue.replace(text, translations.get(text));
+        }
+      }
+      document.title = translations.get(document.title) || document.title;
+    }
     window.addEventListener("load", () => {
       window.moveTo(
         Math.round(screen.availLeft + (screen.availWidth - window.outerWidth) / 2),
@@ -117,14 +136,23 @@ func main() {
 	}
 	defer releaseInstance()
 
+	language, err := readUILanguagePreference()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	trayLanguage.Store(language == "ru")
+	labels := trayMenuLabelsForLanguage(language)
+	tooltips := trayTooltipsForLanguage(language)
 	dataDir := parseDataDir(os.Args[1:])
 	systray.Run(func() {
 		setTrayIcon()
-		systray.SetTitle("vless-eevee")
-		systray.SetTooltip("vless-eevee")
-		managerItem := systray.AddMenuItem(trayMenuLabels[0], "Открыть менеджер обновлений")
-		aboutItem := systray.AddMenuItem(trayMenuLabels[1], "Информация о vless-eevee")
-		exitItem := systray.AddMenuItem(trayMenuLabels[2], "Закрыть значок в трее")
+		systray.SetTooltip("KitsuRay")
+		managerItem := systray.AddMenuItem(labels[0], tooltips[0])
+		aboutItem := systray.AddMenuItem(labels[1], tooltips[1])
+		logsItem := systray.AddMenuItem(labels[2], tooltips[2])
+		exitItem := systray.AddMenuItem(labels[3], tooltips[3])
+		go refreshTrayLanguage(managerItem, aboutItem, logsItem, exitItem)
 		go func() {
 			for {
 				select {
@@ -140,6 +168,12 @@ func main() {
 							setErrorTooltip(err)
 						}
 					}()
+				case <-logsItem.ClickedCh:
+					go func() {
+						if err := showLogsFolder(dataDir); err != nil {
+							setErrorTooltip(err)
+						}
+					}()
 				case <-exitItem.ClickedCh:
 					systray.Quit()
 					return
@@ -147,6 +181,80 @@ func main() {
 			}
 		}()
 	}, func() {})
+}
+
+func refreshTrayLanguage(managerItem, aboutItem, logsItem, exitItem *systray.MenuItem) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	lastError := ""
+	for range ticker.C {
+		language, err := readUILanguagePreference()
+		if err != nil {
+			if err.Error() != lastError {
+				setErrorTooltip(err)
+				lastError = err.Error()
+			}
+			continue
+		}
+		if (language == "ru") == trayLanguage.Load() {
+			continue
+		}
+		trayLanguage.Store(language == "ru")
+		labels := trayMenuLabelsForLanguage(language)
+		managerItem.SetTitle(labels[0])
+		aboutItem.SetTitle(labels[1])
+		logsItem.SetTitle(labels[2])
+		exitItem.SetTitle(labels[3])
+	}
+}
+
+func trayMenuLabelsForLanguage(language string) [4]string {
+	if language == "ru" {
+		return [4]string{"Менеджер обновлений", "О проекте", "Логи", "Выход"}
+	}
+	return trayMenuLabels
+}
+
+func trayTooltipsForLanguage(language string) [4]string {
+	if language == "ru" {
+		return [4]string{"Открыть менеджер обновлений", "Информация о KitsuRay", "Открыть папку с логами ядра", "Закрыть значок в трее"}
+	}
+	return [4]string{"Open the update manager", "About KitsuRay", "Open the core logs folder", "Quit the tray app"}
+}
+
+func coreLogsDirectory(dataDir string) (string, error) {
+	if dataDir == "" {
+		var err error
+		dataDir, err = resolvedConfigDirectory()
+		if err != nil {
+			return "", fmt.Errorf("resolve core logs directory: %w", err)
+		}
+	}
+	return filepath.Join(dataDir, "logs"), nil
+}
+
+func showLogsFolder(dataDir string) error {
+	directory, err := coreLogsDirectory(dataDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return fmt.Errorf("create core logs directory %s: %w", directory, err)
+	}
+	var command *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		command = exec.Command("explorer.exe", directory)
+	case "darwin":
+		command = exec.Command("open", directory)
+	default:
+		command = exec.Command("xdg-open", directory)
+	}
+	if err := command.Start(); err != nil {
+		return fmt.Errorf("open core logs directory %s: %w", directory, err)
+	}
+	go command.Wait()
+	return nil
 }
 
 func parseDataDir(args []string) string {
@@ -161,30 +269,34 @@ func parseDataDir(args []string) string {
 func showAboutWindow() error {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
-		return fmt.Errorf("получение каталога окна «О программе»: %w", err)
+		return fmt.Errorf("получение каталога окна «О проекте»: %w", err)
 	}
-	aboutDir := filepath.Join(cacheDir, "vless-eevee", "about")
+	aboutDir := filepath.Join(cacheDir, "kitsuray", "about")
 	if err := os.MkdirAll(aboutDir, 0700); err != nil {
-		return fmt.Errorf("создание каталога окна «О программе»: %w", err)
+		return fmt.Errorf("создание каталога окна «О проекте»: %w", err)
 	}
 	iconPath := filepath.Join(aboutDir, "about.png")
 	if err := os.WriteFile(iconPath, aboutImage, 0600); err != nil {
-		return fmt.Errorf("сохранение иконки окна «О программе»: %w", err)
+		return fmt.Errorf("сохранение иконки окна «О проекте»: %w", err)
 	}
 	theme, err := readUIThemePreference()
 	if err != nil {
-		return fmt.Errorf("чтение оформления окна «О программе»: %w", err)
+		return fmt.Errorf("чтение оформления окна «О проекте»: %w", err)
 	}
-	page, err := renderAboutPageWithTheme(appVersion, "about.png", theme)
+	language, err := readUILanguagePreference()
 	if err != nil {
-		return fmt.Errorf("подготовка окна «О программе»: %w", err)
+		return fmt.Errorf("чтение языка окна «О проекте»: %w", err)
+	}
+	page, err := renderAboutPageWithLanguage(appVersion, "about.png", theme, language)
+	if err != nil {
+		return fmt.Errorf("подготовка окна «О проекте»: %w", err)
 	}
 	pagePath := filepath.Join(aboutDir, "index.html")
 	if err := os.WriteFile(pagePath, page, 0600); err != nil {
-		return fmt.Errorf("сохранение страницы окна «О программе»: %w", err)
+		return fmt.Errorf("сохранение страницы окна «О проекте»: %w", err)
 	}
 	if err := openAppWindow(fileURL(pagePath), pagePath, aboutWindowSize); err != nil {
-		return fmt.Errorf("открытие окна «О программе»: %w", err)
+		return fmt.Errorf("открытие окна «О проекте»: %w", err)
 	}
 	return nil
 }
@@ -194,15 +306,23 @@ func renderAboutPage(version, iconURL string) ([]byte, error) {
 }
 
 func renderAboutPageWithTheme(version, iconURL string, theme uiThemePreference) ([]byte, error) {
+	return renderAboutPageWithLanguage(version, iconURL, theme, "en")
+}
+
+func renderAboutPageWithLanguage(version, iconURL string, theme uiThemePreference, language string) ([]byte, error) {
 	if !validUITheme(theme.Name, theme.Mode) {
 		return nil, fmt.Errorf("invalid UI theme %q with mode %q", theme.Name, theme.Mode)
 	}
+	if language != "en" && language != "ru" {
+		return nil, fmt.Errorf("invalid UI language %q", language)
+	}
 	var page strings.Builder
 	if err := aboutPageTemplate.Execute(&page, struct {
-		Version string
-		IconURL string
-		Theme   uiThemePreference
-	}{Version: version, IconURL: iconURL, Theme: theme}); err != nil {
+		Version  string
+		IconURL  string
+		Theme    uiThemePreference
+		Language string
+	}{Version: version, IconURL: iconURL, Theme: theme, Language: language}); err != nil {
 		return nil, err
 	}
 	return []byte(page.String()), nil
@@ -293,25 +413,17 @@ func findAppBrowser() string {
 func updaterInstallDirectory(executableDirectory string) string {
 	if runtime.GOOS == "darwin" {
 		for _, directory := range []string{
-			"/Library/Application Support/vless-eevee",
-			filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "vless-eevee"),
+			"/Library/Application Support/kitsuray",
+			filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "KitsuRay"),
 		} {
 			if directory != "" {
-				if _, err := os.Stat(filepath.Join(directory, "vless-eevee-updater")); err == nil {
+				if _, err := os.Stat(filepath.Join(directory, "kitsuray-updater")); err == nil {
 					return directory
 				}
 			}
 		}
 	}
 	return executableDirectory
-}
-
-func resolvedConfigDirectory() string {
-	configDir, err := uiThemeConfigDirectory()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(configDir, "vless-eevee")
 }
 
 type updaterUIURL struct {
@@ -324,7 +436,7 @@ func showManagerWindow(dataDir string) error {
 		return fmt.Errorf("получение пути трея: %w", err)
 	}
 	applicationDirectory := updaterInstallDirectory(filepath.Dir(executable))
-	updaterName := "vless-eevee-updater"
+	updaterName := "kitsuray-updater"
 	if runtime.GOOS == "windows" {
 		updaterName += ".exe"
 	}
@@ -332,9 +444,9 @@ func showManagerWindow(dataDir string) error {
 	if _, err := os.Stat(updaterPath); err != nil {
 		return fmt.Errorf("updater не найден рядом с треем: %w", err)
 	}
-	configDir := resolvedConfigDirectory()
-	if configDir == "" {
-		return fmt.Errorf("не удалось определить пользовательский каталог конфигурации")
+	configDir, err := resolvedConfigDirectory()
+	if err != nil {
+		return fmt.Errorf("не удалось определить пользовательский каталог конфигурации: %w", err)
 	}
 	arguments := []string{
 		"ui", "--dir", applicationDirectory,
@@ -396,6 +508,14 @@ func showManagerWindow(dataDir string) error {
 	if err != nil {
 		return fmt.Errorf("передача оформления менеджеру обновлений: %w", err)
 	}
+	language, err := readUILanguagePreference()
+	if err != nil {
+		return fmt.Errorf("чтение языка менеджера обновлений: %w", err)
+	}
+	managerURL, err = addLanguageQuery(managerURL, language)
+	if err != nil {
+		return fmt.Errorf("передача языка менеджеру обновлений: %w", err)
+	}
 	if err := openAppWindow(managerURL, "", managerWindowSize); err != nil {
 		return fmt.Errorf("открытие менеджера обновлений: %w", err)
 	}
@@ -421,5 +541,9 @@ func parseUpdaterUIURL(data []byte) (string, error) {
 }
 
 func setErrorTooltip(err error) {
-	systray.SetTooltip("Ошибка обновления: " + err.Error())
+	if trayLanguage.Load() {
+		systray.SetTooltip("Ошибка обновления: " + err.Error())
+		return
+	}
+	systray.SetTooltip("Update error: " + err.Error())
 }

@@ -23,7 +23,7 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 	if len(arguments) > 0 && arguments[0] == "ui" {
 		return runUICommand(arguments[1:], stdout, stderr)
 	}
-	flags := flag.NewFlagSet("vless-eevee-updater", flag.ContinueOnError)
+	flags := flag.NewFlagSet("kitsuray-updater", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("dir", "", "worker and core installation directory")
 	extensionDir := flags.String("extension-dir", "", "путь к распакованному расширению")
@@ -70,11 +70,10 @@ func runCLI(arguments []string, stdout, stderr *os.File) int {
 	}
 	resolvedConfigDir := *configDir
 	if resolvedConfigDir == "" {
-		configDir, err := os.UserConfigDir()
+		resolvedConfigDir, err = defaultAppConfigDir()
 		if err != nil {
 			return emitFailure(stdout, stderr, *jsonOutput || mode == "check", exitPermission, err)
 		}
-		resolvedConfigDir = filepath.Join(configDir, "vless-eevee")
 	}
 	if err := os.MkdirAll(resolvedConfigDir, 0700); err != nil {
 		return emitFailure(stdout, stderr, *jsonOutput || mode == "check", exitPermission, err)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,15 +24,45 @@ type coreAdapter interface {
 }
 
 type coreOutputLog struct {
-	mu     sync.Mutex
-	buffer bytes.Buffer
+	mu           sync.Mutex
+	buffer       bytes.Buffer
+	file         *os.File
+	fileWriteErr error
 }
 
 const maxCoreOutputBytes = 64 * 1024
 
+func newCoreOutputLog(path string) (*coreOutputLog, error) {
+	output := &coreOutputLog{}
+	if path == "" {
+		return output, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, fmt.Errorf("create core log directory: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("open core log %s: %w", path, err)
+	}
+	if err := file.Chmod(0644); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("set core log permissions %s: %w", path, err)
+	}
+	output.file = file
+	return output, nil
+}
+
 func (log *coreOutputLog) Write(data []byte) (int, error) {
 	log.mu.Lock()
 	defer log.mu.Unlock()
+	if log.file != nil && log.fileWriteErr == nil {
+		written, err := log.file.Write(data)
+		if err != nil {
+			log.fileWriteErr = err
+		} else if written != len(data) {
+			log.fileWriteErr = io.ErrShortWrite
+		}
+	}
 	if len(data) >= maxCoreOutputBytes {
 		log.buffer.Reset()
 		_, _ = log.buffer.Write(data[len(data)-maxCoreOutputBytes:])
@@ -44,6 +75,23 @@ func (log *coreOutputLog) Write(data []byte) (int, error) {
 	}
 	_, _ = log.buffer.Write(data)
 	return len(data), nil
+}
+
+func (log *coreOutputLog) Close() error {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	var closeErr error
+	if log.file != nil {
+		closeErr = log.file.Close()
+		log.file = nil
+	}
+	if log.fileWriteErr != nil {
+		return fmt.Errorf("write core log: %w", log.fileWriteErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close core log: %w", closeErr)
+	}
+	return nil
 }
 
 func (log *coreOutputLog) String() string {
@@ -486,6 +534,10 @@ func launchCore(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, err
 }
 
 func startCoreProcess(adapter coreAdapter, configPath, dataDir string) (*exec.Cmd, *coreOutputLog, error) {
+	return startCoreProcessWithLog(adapter, configPath, dataDir, "")
+}
+
+func startCoreProcessWithLog(adapter coreAdapter, configPath, dataDir, logPath string) (*exec.Cmd, *coreOutputLog, error) {
 	if err := validateCoreConfig(adapter, configPath, dataDir); err != nil {
 		return nil, nil, err
 	}
@@ -494,10 +546,16 @@ func startCoreProcess(adapter coreAdapter, configPath, dataDir string) (*exec.Cm
 		return nil, nil, err
 	}
 	configureCoreProcess(cmd)
-	log := &coreOutputLog{}
+	log, err := newCoreOutputLog(logPath)
+	if err != nil {
+		return nil, nil, err
+	}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
+		if closeErr := log.Close(); closeErr != nil {
+			return nil, nil, fmt.Errorf("запуск %s: %w (закрытие журнала: %v)", adapter.Name(), err, closeErr)
+		}
 		return nil, nil, fmt.Errorf("запуск %s: %w", adapter.Name(), err)
 	}
 	return cmd, log, nil

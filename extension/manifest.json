@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "vless-eevee",
-  "version": "2.1.1",
-  "description": "Прокси только для браузера: VLESS, VMess, Trojan, Shadowsocks и другие протоколы. Система остаётся нетронутой.",
-  "short_description": "Прокси-клиент для браузера с поддержкой разных схем",
+  "name": "__MSG_extension_name__",
+  "version": "2.2.2",
+  "default_locale": "en",
+  "description": "__MSG_extension_description__",
+  "short_description": "__MSG_extension_short_description__",
   "homepage_url": "https://github.com/evangelion3131/vless-extension",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqlTJaeF2meAEvJEdd+IvVawY7ZVKksH5Ztf9hjodDOTv1y1ZcgtMBIR6BA+ZQFh/pVXgWWnewdUkNw/S14myZw9f4++GL5dLM3vczu4psMRP/syPfDOKVWhY2bFpkStIjYAZvuYRmH9rElCLE9J/fRMywJg6837chnMz8P2AikeHxhpwHE+ICsE7hN7J9YVzU5gySQrvCRGvK5qSIrOKFHmxb/cmrK+ls93NlIN62xxzSAol4fVW93H5P5932wia7OnT2EBLjU/DL4+b6UtgsZYJ9c1ed8Dkjmg45Xnz8fnr3FNI0r5dMwp9sALDOtIWDAbWFpGJlb90Y8G2WqkbQIDAQAB",
   "minimum_chrome_version": "116",
@@ -37,7 +38,7 @@
         "default": "Alt+Shift+V",
         "mac": "Alt+Shift+V"
       },
-      "description": "Открыть vless-eevee"
+      "description": "__MSG_open_kitsuray__"
     }
   },
   "icons": {

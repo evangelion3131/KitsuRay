@@ -14,6 +14,7 @@
 // popup и service worker, поэтому они не затирают изменения друг друга.
 
 export const DEFAULT_SETTINGS = {
+  language: "en",
   autoUpdate: true,
   intervalHours: 4,
   updateOnStart: true,
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const INTERVALS = [1, 2, 4, 6, 12, 24];
+const SUPPORTED_LANGUAGES = new Set(["en", "ru", "zh_CN", "tr", "es", "pt_BR", "vi", "id", "de"]);
 const SPEED_TEST_SIZES_MB = [1, 5, 10, 50];
 const SPEED_TIMEOUT_OPTIONS_SECONDS = [1, 2, 3, 5, 10, 15, 20];
 const SPEED_TEST_WORKER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -41,6 +43,7 @@ export function sanitizeSettings(s) {
   for (const k of ["autoUpdate", "updateOnStart", "autoConnect", "leakProtection", "showTech"]) {
     if (typeof s[k] === "boolean") out[k] = s[k];
   }
+  if (SUPPORTED_LANGUAGES.has(s.language)) out.language = s.language;
   if (["xray", "sing-box", "mihomo"].includes(s.core)) out.core = s.core;
   if (INTERVALS.includes(Number(s.intervalHours))) out.intervalHours = Number(s.intervalHours);
   const speedTestMB = Number(s.speedTestMB);

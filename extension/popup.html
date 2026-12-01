@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>vless-eevee</title>
+  <title>KitsuRay</title>
   <script type="module" src="theme-init.js"></script>
   <link rel="stylesheet" href="popup.css" />
 </head>
@@ -10,10 +10,10 @@
   <header class="top">
     <div class="brand">
       <span class="dot" id="statusDot"></span>
-      <h1>vless-eevee</h1>
+      <h1>KitsuRay</h1>
     </div>
     <div class="top-right">
-      <span class="shortcut-hint" title="Сочетание клавиш для открытия">Alt+Shift+V</span>
+      <span id="shortcutHint" class="shortcut-hint" title="Сочетание клавиш для открытия">Alt+Shift+V</span>
       <a id="donationLink" class="donation-link"
          href="https://www.donationalerts.com/r/evangelion31"
          target="_blank" rel="noopener noreferrer"
@@ -92,6 +92,26 @@
       <div class="settings-head">
         <button id="settingsBack" class="ghost small"><span class="ic" data-icon="back"></span>Назад</button>
         <h2>Настройки</h2>
+      </div>
+
+      <div class="set-group">
+        <h3>Язык</h3>
+        <div class="set-card">
+          <label class="row">
+            <span class="row-text"><span class="row-title">Язык</span></span>
+            <select id="optLanguage" class="select setting-select" aria-label="Язык">
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+              <option value="zh_CN">简体中文</option>
+              <option value="tr">Türkçe</option>
+              <option value="es">Español</option>
+              <option value="pt_BR">Português (Brasil)</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="id">Bahasa Indonesia</option>
+              <option value="de">Deutsch</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       <div class="set-group">
@@ -304,7 +324,7 @@
         </div>
       </div>
 
-      <p class="about">vless-eevee <span id="aboutVersion"></span> ·
+      <p class="about">KitsuRay <span id="aboutVersion"></span> ·
         <a href="https://github.com/evangelion3131/vless-extension" target="_blank" rel="noopener noreferrer">GitHub</a>
       </p>
     </div>

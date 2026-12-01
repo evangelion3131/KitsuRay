@@ -30,7 +30,7 @@ func TestWorkDirUsesUserConfigDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(configDir, "vless-eevee"); dir != want {
+	if want := filepath.Join(configDir, appDirectoryName); dir != want {
 		t.Fatalf("workDir() = %q, want %q", dir, want)
 	}
 	info, err := os.Stat(dir)
@@ -56,6 +56,50 @@ func TestWorkDirHonorsWorkerDataDir(t *testing.T) {
 	}
 	if got != dir {
 		t.Fatalf("workDir() = %q, want %q", got, dir)
+	}
+}
+
+func TestWorkDirMigratesLegacyExplicitDataDirectory(t *testing.T) {
+	parent := t.TempDir()
+	legacyDirectory := filepath.Join(parent, legacyAppDirectoryName)
+	if err := os.MkdirAll(legacyDirectory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDirectory, "state.json"), []byte("saved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := workerDataDir
+	workerDataDir = filepath.Join(parent, appDirectoryName)
+	t.Cleanup(func() { workerDataDir = old })
+
+	got, err := workDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := os.ReadFile(filepath.Join(got, "state.json")); err != nil || string(contents) != "saved" {
+		t.Fatalf("migrated worker data = %q, err = %v", contents, err)
+	}
+}
+
+func TestIsLegacyExecutablePath(t *testing.T) {
+	for _, path := range []string{
+		`C:\Program Files\vless-eevee\helper.exe`,
+		`C:\Users\evie\AppData\Local\vless-eevee\tray.exe`,
+		`C:/Users/evie/AppData/Local/vless-eevee/vless-eevee-updater.exe`,
+		`C:\Program Files\vless-eevee\xray.exe`,
+	} {
+		if !isLegacyExecutablePath(path) {
+			t.Errorf("isLegacyExecutablePath(%q) = false, want true", path)
+		}
+	}
+	for _, path := range []string{
+		`C:\Program Files\KitsuRay\helper.exe`,
+		`C:\Program Files\vless-eevee\geosite.dat`,
+		`C:\Program Files\other\tray.exe`,
+	} {
+		if isLegacyExecutablePath(path) {
+			t.Errorf("isLegacyExecutablePath(%q) = true, want false", path)
+		}
 	}
 }
 
@@ -433,7 +477,7 @@ func TestHandleUIThemePersistsWithoutProtocolVersionChange(t *testing.T) {
 	if !got.OK || got.ID != 8 || got.ProtocolVersion != 1 {
 		t.Fatalf("handle(uiTheme) = %+v", got)
 	}
-	contents, err := os.ReadFile(filepath.Join(wantConfigDir, "vless-eevee", "ui-theme.json"))
+	contents, err := os.ReadFile(filepath.Join(wantConfigDir, appDirectoryName, "ui-theme.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

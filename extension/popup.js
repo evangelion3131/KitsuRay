@@ -7,9 +7,11 @@ import {
 import {
   DEFAULT_THEME, THEMES, applyTheme, normalizeTheme, saveTheme
 } from "./themes/registry.js";
+import { setLanguage, currentLanguage } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const statusDot = $("statusDot");
+const shortcutHint = $("shortcutHint");
 const settingsBtn = $("settingsBtn");
 const appView = $("appView");
 const settingsView = $("settingsView");
@@ -39,6 +41,7 @@ const obHint = $("obHint");
 const obStepInstall = $("obStepInstall");
 const obStepRestart = $("obStepRestart");
 const optAutoUpdate = $("optAutoUpdate");
+const optLanguage = $("optLanguage");
 const optInterval = $("optInterval");
 const optUpdateOnStart = $("optUpdateOnStart");
 const optAutoConnect = $("optAutoConnect");
@@ -87,6 +90,8 @@ let renamingId = null;
 let favSet = new Set();
 let versionCheckId = 0;
 let storageSyncId = 0;
+let syncedHelperLanguage = "";
+let helperLanguageSync = null;
 let selectedTheme = DEFAULT_THEME;
 let savedTheme = DEFAULT_THEME;
 
@@ -133,6 +138,11 @@ function iconBtn(name, title, cls, onClick) {
 // ---------- мелкие помощники ----------
 
 function plural(n, [one, few, many]) {
+  if (currentLanguage() === "en") {
+    if (one === "сервер") return n === 1 ? "server" : "servers";
+    if (one === "день") return n === 1 ? "day" : "days";
+    return n === 1 ? one : many;
+  }
   const m10 = n % 10;
   const m100 = n % 100;
   if (m10 === 1 && m100 !== 11) return one;
@@ -141,7 +151,9 @@ function plural(n, [one, few, many]) {
 }
 
 function fmtBytes(n) {
-  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+  const units = currentLanguage() === "en"
+    ? ["B", "KB", "MB", "GB", "TB"]
+    : ["Б", "КБ", "МБ", "ГБ", "ТБ"];
   let i = 0;
   let v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -152,9 +164,12 @@ function rel(ts) {
   if (!ts) return "никогда";
   const s = Math.max(0, (Date.now() - ts) / 1000);
   if (s < 60) return "только что";
-  if (s < 3600) return `${Math.floor(s / 60)} мин назад`;
-  if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
-  return `${Math.floor(s / 86400)} дн. назад`;
+  if (s < 3600) return currentLanguage() === "en"
+    ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 60)} мин назад`;
+  if (s < 86400) return currentLanguage() === "en"
+    ? `${Math.floor(s / 3600)} hr ago` : `${Math.floor(s / 3600)} ч назад`;
+  return currentLanguage() === "en"
+    ? `${Math.floor(s / 86400)} days ago` : `${Math.floor(s / 86400)} дн. назад`;
 }
 
 const sameRef = (a, b) => !!a && !!b && a.src === b.src && a.key === b.key;
@@ -256,6 +271,9 @@ init();
 
 async function init() {
   await window.vlessThemeReady;
+  await migrate();
+  data = await loadAll();
+  setLanguage(data.settings.language);
   selectedTheme = normalizeTheme(window.vlessTheme);
   savedTheme = selectedTheme;
   renderThemeChoices();
@@ -265,9 +283,17 @@ async function init() {
   });
   document.querySelectorAll("[data-icon]").forEach((n) => { n.innerHTML = icon(n.dataset.icon); });
   $("aboutVersion").textContent = "v" + chrome.runtime.getManifest().version;
+  setupShortcutHint();
   setupOnboarding();
   bindEvents();
   await checkHelperAndRoute();
+}
+
+function setupShortcutHint() {
+  const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
+  if (!/mac/.test(platform)) return;
+  shortcutHint.textContent = "Opt + Shift + V";
+  shortcutHint.title = "Сочетание клавиш для открытия: Option+Shift+V";
 }
 
 // Определяем, установлен ли helper: "status" отвечает — значит есть.
@@ -279,7 +305,32 @@ async function checkHelperAndRoute() {
   }
   const themeResult = await send({ cmd: "saveTheme", theme: selectedTheme });
   if (!themeResult.ok) console.warn("Не удалось синхронизировать тему с helper:", themeResult.error);
+  await syncHelperLanguage(data.settings.language);
   await enterApp();
+}
+
+async function syncHelperLanguage(language) {
+  const helperLanguage = language === "ru" ? "ru" : "en";
+  if (syncedHelperLanguage === helperLanguage) return { ok: true };
+  if (helperLanguageSync?.language === helperLanguage) return helperLanguageSync.promise;
+  const promise = send({ cmd: "saveLanguage", language: helperLanguage }).then((result) => {
+    if (result.ok) {
+      syncedHelperLanguage = language;
+      return result;
+    }
+    console.warn("Could not sync language with helper:", result.error);
+    toast(helperLanguage === "en"
+      ? `Desktop UI language could not be synchronized: ${result.error || "no response"}`
+      : `Не удалось синхронизировать язык приложений: ${result.error || "нет ответа"}`,
+    { kind: "error" });
+    return result;
+  });
+  helperLanguageSync = { language: helperLanguage, promise };
+  try {
+    return await promise;
+  } finally {
+    if (helperLanguageSync?.promise === promise) helperLanguageSync = null;
+  }
 }
 
 async function enterApp() {
@@ -821,10 +872,14 @@ function buildQuota(info) {
       e.textContent = "срок истёк";
       e.classList.add("danger");
     } else {
-      e.textContent = `ещё ${days} ${plural(days, ["день", "дня", "дней"])}`;
+      e.textContent = currentLanguage() === "en"
+        ? `${days} ${plural(days, ["день", "дня", "дней"])} remaining`
+        : `ещё ${days} ${plural(days, ["день", "дня", "дней"])}`;
       if (days <= 3) e.classList.add("warn");
     }
-    e.title = `Действует до ${new Date(info.expire * 1000).toLocaleDateString("ru-RU")}`;
+    e.title = currentLanguage() === "en"
+      ? `Expires on ${new Date(info.expire * 1000).toLocaleDateString("en-US")}`
+      : `Действует до ${new Date(info.expire * 1000).toLocaleDateString("ru-RU")}`;
     q.append(e);
   }
   return q.childElementCount ? q : null;
@@ -924,7 +979,7 @@ function buildRow(g, s) {
   const speedResult = speeds.results[pingId(ref)];
   const hasSpeedMetric = ["done", "measuring", "error"].includes(speedResult?.state);
   if (speedResult?.state === "done") {
-    speed.textContent = `${Number(speedResult.mbps).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} Мбит`;
+    speed.textContent = `${Number(speedResult.mbps).toLocaleString(currentLanguage() === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: 1 })} ${currentLanguage() === "en" ? "Mbps" : "Мбит"}`;
     speed.classList.add("good");
     speed.title = "Скорость скачивания через туннель. Нажмите, чтобы измерить снова";
   } else if (speedResult?.state === "measuring") {
@@ -1157,7 +1212,7 @@ async function removeManual(s) {
   if (idx < 0) return;
   toast(`Удалён: ${s.name}`, {
     action: {
-      label: "Отменить",
+      label: currentLanguage() === "en" ? "Undo" : "Отменить",
       run: () => mutate(["manual", "selected"], (d) => {
         d.manual.splice(Math.min(idx, d.manual.length), 0, s);
         if (wasSelected && !d.selected) d.selected = { src: "manual", key };
@@ -1187,7 +1242,7 @@ async function deleteSub(id) {
   if (idx < 0) return;
   toast(`Подписка «${name}» удалена`, {
     action: {
-      label: "Отменить",
+      label: currentLanguage() === "en" ? "Undo" : "Отменить",
       run: () => mutate(["subs", "selected", "ui"], (d) => {
         d.subs.splice(Math.min(idx, d.subs.length), 0, sub);
         d.ui.expanded[id] = wasOpen;
@@ -1201,8 +1256,13 @@ async function refreshOne(id) {
   const res = await send({ cmd: "refreshSub", id });
   const sub = data.subs.find((s) => s.id === id);
   if (res.ok) {
-    toast(`${sub ? subName(sub) : "Подписка"}: ${res.count} ${plural(res.count, ["сервер", "сервера", "серверов"])}` +
-      (res.skipped ? `, пропущено ${res.skipped}${res.skippedSchemes?.length ? ` (${res.skippedSchemes.join(", ")})` : ""}` : ""), { kind: "success" });
+    const subscriptionName = sub ? subName(sub) : currentLanguage() === "en" ? "Subscription" : "Подписка";
+    const skipped = res.skipped
+      ? currentLanguage() === "en"
+        ? `, skipped ${res.skipped}${res.skippedSchemes?.length ? ` (${res.skippedSchemes.join(", ")})` : ""}`
+        : `, пропущено ${res.skipped}${res.skippedSchemes?.length ? ` (${res.skippedSchemes.join(", ")})` : ""}`
+      : "";
+    toast(`${subscriptionName}: ${res.count} ${plural(res.count, ["сервер", "сервера", "серверов"])}${skipped}`, { kind: "success" });
   } else {
     toast(res.error || "Не удалось обновить подписку", { kind: "error" });
   }
@@ -1360,6 +1420,7 @@ async function checkIp() {
 
 function syncSettingsUI() {
   const s = data.settings;
+  optLanguage.value = s.language;
   optAutoUpdate.checked = s.autoUpdate;
   optInterval.value = String(s.intervalHours);
   optUpdateOnStart.checked = s.updateOnStart;
@@ -1477,7 +1538,7 @@ async function saveSetting(patch) {
 
 function buildBackup() {
   return {
-    app: "vless-eevee",
+    app: "KitsuRay",
     version: 1,
     exportedAt: new Date().toISOString(),
     subs: data.subs.map((s) => ({
@@ -1577,7 +1638,7 @@ async function onReset() {
       : "Данные сброшены",
     {
       kind: res.warning ? "error" : "success",
-      action: { label: "Отменить", run: () => undoReset(res.undoSnapshot) }
+      action: { label: currentLanguage() === "en" ? "Undo" : "Отменить", run: () => undoReset(res.undoSnapshot) }
     }
   );
 }
@@ -1641,6 +1702,13 @@ function bindEvents() {
     updateThemeControls();
   });
   optAutoUpdate.addEventListener("change", () => saveSetting({ autoUpdate: optAutoUpdate.checked }));
+  optLanguage.addEventListener("change", async () => {
+    const language = optLanguage.value;
+    if (!await saveSetting({ language })) return;
+    setLanguage(language);
+    render();
+    await syncHelperLanguage(language);
+  });
   optInterval.addEventListener("change", () => saveSetting({ intervalHours: Number(optInterval.value) }));
   optUpdateOnStart.addEventListener("change", () => saveSetting({ updateOnStart: optUpdateOnStart.checked }));
   optAutoConnect.addEventListener("change", () => saveSetting({ autoConnect: optAutoConnect.checked }));
@@ -1684,7 +1752,12 @@ async function onStorageChanged(changes, area) {
     ]);
     if (syncId !== storageSyncId) return;
 
+    const languageChanged = latest.settings.language !== currentLanguage();
     data = latest;
+    if (languageChanged) {
+      setLanguage(latest.settings.language);
+      await syncHelperLanguage(latest.settings.language);
+    }
     if (changes.state) {
       const state = local.state || {};
       connected = !!state.connected;

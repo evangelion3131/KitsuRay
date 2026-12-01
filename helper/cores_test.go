@@ -2,10 +2,33 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestCoreOutputLogPersistsOutput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs", "xray.log")
+	output, err := newCoreOutputLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := output.Write([]byte("core output\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := output.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(contents), "core output\n"; got != want {
+		t.Fatalf("core log = %q, want %q", got, want)
+	}
+}
 
 func assertSingBoxCacheFileEnabled(t *testing.T, config []byte) {
 	t.Helper()

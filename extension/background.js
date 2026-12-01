@@ -10,7 +10,8 @@ import {
   serverKey, looseKey, pingId, findServer, serverMetadata, subName
 } from "./store.js";
 
-const HOST_NAME = "com.vless.eevee.helper";
+const HOST_NAME = "com.kitsuray.helper";
+const LEGACY_HOST_NAME = "com.vless.eevee.helper";
 const NATIVE_PROTOCOL_VERSION = 1;
 const ALARM = "subs-tick";
 const TICK_MINUTES = 15;            // как часто проверяем, не пора ли обновить подписки
@@ -20,22 +21,24 @@ const SPEED_HELPER_TIMEOUT_MS = 360000;
 const MAX_CONCURRENT_MEASUREMENTS = 8;
 
 let nativePort = null; // держит service worker живым, пока соединение открыто (Chrome 116+)
-let pending = new Map(); // id -> resolve
+let nativeHostName = HOST_NAME;
+let pending = new Map(); // id -> request
 let msgId = 0;
 let syncTimer = null;
 
 // ---------- helper (Native Messaging) ----------
 
-function connectHelper() {
+function connectHelper(hostName = HOST_NAME) {
   if (nativePort) return nativePort;
-  nativePort = chrome.runtime.connectNative(HOST_NAME);
+  nativeHostName = hostName;
+  nativePort = chrome.runtime.connectNative(hostName);
 
   nativePort.onMessage.addListener((msg) => {
     if (msg && msg.id != null && pending.has(msg.id)) {
       if (msg.protocolVersion != null && msg.protocolVersion !== NATIVE_PROTOCOL_VERSION) {
         msg = { id: msg.id, ok: false, error: `Несовместимая версия протокола helper: ${msg.protocolVersion}` };
       }
-      pending.get(msg.id)(msg);
+      pending.get(msg.id).resolve(msg);
       pending.delete(msg.id);
     }
   });
@@ -45,8 +48,20 @@ function connectHelper() {
     nativePort = null;
     clearInterval(syncTimer);
     syncTimer = null;
-    for (const resolve of pending.values()) resolve({ ok: false, error: err });
-    pending.clear();
+    const retryOnLegacyHost = [];
+    for (const [id, request] of pending) {
+      if (nativeHostName === HOST_NAME && isMissingNativeHost(err) && !request.usingLegacyHost) {
+        request.usingLegacyHost = true;
+        pending.delete(id);
+        retryOnLegacyHost.push([id, request]);
+      } else {
+        pending.delete(id);
+        request.resolve({ ok: false, error: err });
+      }
+    }
+    for (const [id, request] of retryOnLegacyHost) {
+      sendPendingRequest(id, request, LEGACY_HOST_NAME);
+    }
     try {
       await preserveProxyOnHelperFailure(err);
     } catch (error) {
@@ -57,29 +72,40 @@ function connectHelper() {
   return nativePort;
 }
 
+function isMissingNativeHost(error) {
+  return /native messaging host.*(?:not found|does not exist|not registered)/i.test(error);
+}
+
+function sendPendingRequest(id, request, hostName) {
+  let port;
+  try {
+    port = connectHelper(hostName);
+  } catch (error) {
+    pending.delete(id);
+    request.resolve({ ok: false, error: String(error) });
+    return;
+  }
+  pending.set(id, request);
+  try {
+    port.postMessage({ id, cmd: request.cmd, ...request.payload, protocolVersion: NATIVE_PROTOCOL_VERSION });
+  } catch (error) {
+    pending.delete(id);
+    request.resolve({ ok: false, error: "не удалось отправить команду helper'у: " + String(error) });
+  }
+}
+
 function callHelper(cmd, payload = {}, timeoutMs = 15000) {
   return new Promise((resolve) => {
-    let port;
-    try {
-      port = connectHelper();
-    } catch (e) {
-      resolve({ ok: false, error: String(e) });
-      return;
-    }
     const id = ++msgId;
-    pending.set(id, resolve);
+    const request = { resolve, cmd, payload, usingLegacyHost: false };
+    pending.set(id, request);
     setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
         resolve({ ok: false, error: "helper не отвечает (таймаут)" });
       }
     }, timeoutMs);
-    try {
-      port.postMessage({ id, cmd, ...payload, protocolVersion: NATIVE_PROTOCOL_VERSION });
-    } catch (e) {
-      pending.delete(id);
-      resolve({ ok: false, error: "не удалось отправить команду helper'у: " + String(e) });
-    }
+    sendPendingRequest(id, request, HOST_NAME);
   });
 }
 
@@ -238,8 +264,8 @@ function updateBadge(state) {
   chrome.action.setBadgeBackgroundColor({ color: "#2f9e6e" });
   chrome.action.setTitle({
     title: connected
-      ? state.server?.name ? `vless-eevee — ${state.server.name}` : "vless-eevee — подключено"
-      : "vless-eevee — выключено"
+      ? state.server?.name ? `KitsuRay — ${state.server.name}` : "KitsuRay — подключено"
+      : "KitsuRay — выключено"
   });
 }
 
@@ -669,8 +695,8 @@ const RESET_SESSION_KEYS = ["pings", "speeds", "refreshing"];
 const RESET_UNDO_TTL_MS = 7000;
 
 async function importBackup(data) {
-  if (!data || data.app !== "vless-eevee") {
-    return { ok: false, error: "Это не резервная копия vless-eevee" };
+  if (!data || !["KitsuRay", "vless-eevee"].includes(data.app)) {
+    return { ok: false, error: "Это не резервная копия KitsuRay" };
   }
   let addedSubs = 0;
   let addedManual = 0;
@@ -848,6 +874,8 @@ async function handleMessage(req) {
     }
     case "saveTheme":
       return callHelper("uiTheme", { themeName: req.theme?.name, themeMode: req.theme?.mode }, 4000);
+    case "saveLanguage":
+      return callHelper("uiLanguage", { language: req.language }, 4000);
     case "addSub":
       return addSub(req.url);
     case "refreshSub":

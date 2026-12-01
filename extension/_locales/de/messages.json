@@ -1,0 +1,14 @@
+{
+  "extension_name": {
+    "message": "KitsuRay"
+  },
+  "extension_description": {
+    "message": "Proxy nur für den Browser: VLESS, VMess, Trojan, Shadowsocks und weitere Protokolle. Systemeinstellungen bleiben unverändert."
+  },
+  "extension_short_description": {
+    "message": "Browser-Proxy-Client mit Unterstützung für mehrere Protokolle"
+  },
+  "open_kitsuray": {
+    "message": "KitsuRay öffnen"
+  }
+}

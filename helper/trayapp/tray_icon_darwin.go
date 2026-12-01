@@ -5,5 +5,5 @@ package main
 import "github.com/getlantern/systray"
 
 func setTrayIcon() {
-	systray.SetTemplateIcon(templateIcon, icon)
+	systray.SetIcon(icon)
 }

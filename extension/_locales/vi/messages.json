@@ -1,0 +1,14 @@
+{
+  "extension_name": {
+    "message": "KitsuRay"
+  },
+  "extension_description": {
+    "message": "Proxy chỉ dành cho trình duyệt: VLESS, VMess, Trojan, Shadowsocks và các giao thức khác. Cài đặt hệ thống không thay đổi."
+  },
+  "extension_short_description": {
+    "message": "Proxy trình duyệt hỗ trợ nhiều giao thức"
+  },
+  "open_kitsuray": {
+    "message": "Mở KitsuRay"
+  }
+}

@@ -1,4 +1,4 @@
-// vless-eevee helper — Native Messaging host для расширения.
+// KitsuRay helper — Native Messaging host для расширения.
 // Принимает команды start/stop/status, управляет выбранным proxy-core.
 //
 // Протокол Native Messaging: 4 байта длины (little-endian) + JSON.
@@ -45,6 +45,7 @@ type request struct {
 	SpeedTestWorkers    int             `json:"speedTestWorkers,omitempty"`
 	ThemeName           string          `json:"themeName,omitempty"`
 	ThemeMode           string          `json:"themeMode,omitempty"`
+	Language            string          `json:"language,omitempty"`
 }
 
 type serverMetadata struct {
@@ -93,6 +94,13 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-cleanup-legacy" {
+		if err := cleanupLegacyProcesses(); err != nil {
+			fmt.Fprintln(os.Stderr, "stop legacy KitsuRay processes:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	initSpeedDebugLogging()
 	if err := cleanupOldExecutable(); err != nil {
 		fmt.Fprintln(os.Stderr, "cleanup previous helper binary:", err)
@@ -209,7 +217,7 @@ func newClientID() (string, error) {
 
 func callDaemon(ctx context.Context, req request) (response, bool) {
 	// Theme preferences belong to the desktop user, not the system worker daemon.
-	if req.Cmd == "version" || req.Cmd == "uiTheme" {
+	if req.Cmd == "version" || req.Cmd == "uiTheme" || req.Cmd == "uiLanguage" {
 		return response{}, false
 	}
 	data, err := json.Marshal(req)
@@ -328,6 +336,11 @@ func handleContext(ctx context.Context, req request) (result response) {
 		return response{ID: req.ID, OK: true}
 	case "uiTheme":
 		if err := saveUIThemePreference(req.ThemeName, req.ThemeMode); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error()}
+		}
+		return response{ID: req.ID, OK: true}
+	case "uiLanguage":
+		if err := saveUILanguagePreference(req.Language); err != nil {
 			return response{ID: req.ID, OK: false, Error: err.Error()}
 		}
 		return response{ID: req.ID, OK: true}
@@ -567,7 +580,7 @@ func socks5Get(socksPort int, host string, port int, path string, timeout time.D
 	}
 	defer conn.Close()
 
-	httpReq := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: vless-eevee\r\nConnection: close\r\n\r\n", path, host)
+	httpReq := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: KitsuRay\r\nConnection: close\r\n\r\n", path, host)
 	if _, err := conn.Write([]byte(httpReq)); err != nil {
 		return 0, err
 	}
@@ -683,7 +696,8 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 		return 0, fmt.Errorf("конфиг %s: %w", adapter.Name(), err)
 	}
 	stopCore()
-	cmd, coreLog, err := startCoreProcess(adapter, cfgPath, dir)
+	coreLogPath := filepath.Join(dir, "logs", adapter.Name()+".log")
+	cmd, coreLog, err := startCoreProcessWithLog(adapter, cfgPath, dir, coreLogPath)
 	if err != nil {
 		_ = os.Remove(cfgPath)
 		return 0, err
@@ -693,7 +707,13 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 	// канал. Он — единственный владелец Wait; stopCore ждёт этот канал.
 	done := make(chan struct{})
 	var waitErr error
-	go func() { waitErr = cmd.Wait(); close(done) }()
+	go func() {
+		waitErr = cmd.Wait()
+		if err := coreLog.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", err)
+		}
+		close(done)
+	}()
 
 	readyContext, cancelReady := context.WithTimeout(context.Background(), coreReadyTimeout)
 	defer cancelReady()
@@ -742,27 +762,18 @@ func stopCore() {
 
 func workDir() (string, error) {
 	if workerDataDir != "" {
-		dir := workerDataDir
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return "", fmt.Errorf("создание каталога настроек: %w", err)
+		if err := migrateLegacyAppDirectory(workerDataDir); err != nil {
+			return "", fmt.Errorf("миграция каталога настроек: %w", err)
 		}
-		return dir, nil
+		return appDirectory(workerDataDir)
+	}
+	if dir := os.Getenv("KITSURAY_DATA_DIR"); dir != "" {
+		return appDirectory(dir)
 	}
 	if dir := os.Getenv("VLESS_EEVEE_DATA_DIR"); dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return "", fmt.Errorf("создание каталога настроек: %w", err)
-		}
-		return dir, nil
+		return appDirectory(dir)
 	}
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(configDir, "vless-eevee")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", fmt.Errorf("создание каталога настроек: %w", err)
-	}
-	return dir, nil
+	return appConfigDir()
 }
 
 // --- native messaging framing ---

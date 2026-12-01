@@ -1,0 +1,14 @@
+{
+  "extension_name": {
+    "message": "KitsuRay"
+  },
+  "extension_description": {
+    "message": "Yalnızca tarayıcı trafiği için proxy: VLESS, VMess, Trojan, Shadowsocks ve diğer protokoller. Sistem ayarları değişmez."
+  },
+  "extension_short_description": {
+    "message": "Çoklu protokol destekli tarayıcı proxy istemcisi"
+  },
+  "open_kitsuray": {
+    "message": "KitsuRay'i aç"
+  }
+}
