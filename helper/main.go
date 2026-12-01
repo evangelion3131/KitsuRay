@@ -81,16 +81,21 @@ type response struct {
 
 var appVersion = "dev"
 
+type coreSession struct {
+	cmd         *exec.Cmd
+	port        int
+	portRelease func()
+	done        chan struct{} // закрывается, когда cmd.Wait() для cmd завершился
+	configPath  string
+	runtimeDir  string
+	server      *serverMetadata
+	key         string
+	lastSeen    time.Time
+}
+
 var (
-	coreCmd         *exec.Cmd
-	corePort        int
-	corePortRelease func()
-	coreDone        chan struct{} // закрывается, когда cmd.Wait() для coreCmd завершился
-	coreConfigPath  string
-	handleMu        sync.Mutex
-	activeClients   = make(map[string]time.Time)
-	activeServer    *serverMetadata
-	activeKey       string
+	handleMu     sync.Mutex
+	coreSessions = make(map[string]*coreSession)
 )
 
 func main() {
@@ -148,7 +153,7 @@ func main() {
 					_, _ = callDaemon(context.Background(), request{Cmd: "release", ClientID: clientID})
 				}
 				if localCoreUsed.Load() {
-					stopCore()
+					handleContext(context.Background(), request{Cmd: "release", ClientID: clientID})
 				}
 				return
 			}
@@ -399,86 +404,71 @@ func handleConnectionRequest(req request) response {
 
 	switch req.Cmd {
 	case "start":
+		session := coreSessions[clientID]
+		if session == nil {
+			session = &coreSession{}
+			coreSessions[clientID] = session
+		}
 		key := connectionKey(req)
-		port := corePort
-		if port == 0 || key != activeKey {
-			var err error
-			port, err = startCore(req.Core, req.Link, req.Config, req.Server)
+		if session.port == 0 || key != session.key {
+			session.stopCore()
+			_, err := session.startCore(clientID, req.Core, req.Link, req.Config, req.Server)
 			if err != nil {
-				activeClients = make(map[string]time.Time)
-				activeServer = nil
-				activeKey = ""
-				stopCore()
+				session.stopCore()
+				delete(coreSessions, clientID)
 				return response{ID: req.ID, OK: false, Error: err.Error()}
 			}
-			activeKey = key
+			session.key = key
 		}
 		if req.Server != nil {
 			server := *req.Server
-			activeServer = &server
+			session.server = &server
 		}
-		activeClients[clientID] = time.Now()
-		return connectionStatus(req.ID, clientID, true)
+		session.lastSeen = time.Now()
+		return connectionStatus(req.ID, session, true)
 	case "stop", "release":
-		delete(activeClients, clientID)
-		if len(activeClients) == 0 {
-			stopCore()
-			activeServer = nil
-			activeKey = ""
+		if session := coreSessions[clientID]; session != nil {
+			session.stopCore()
+			delete(coreSessions, clientID)
 		}
-		return connectionStatus(req.ID, clientID, true)
+		return connectionStatus(req.ID, nil, true)
 	case "status":
-		if _, active := activeClients[clientID]; active {
-			activeClients[clientID] = time.Now()
+		session := coreSessions[clientID]
+		if session != nil {
+			session.lastSeen = time.Now()
 		}
-		return connectionStatus(req.ID, clientID, true)
+		return connectionStatus(req.ID, session, true)
 	default:
 		return response{ID: req.ID, OK: false, Error: "unknown connection command: " + req.Cmd}
 	}
 }
 
-func connectionStatus(id int, clientID string, ok bool) response {
+func connectionStatus(id int, session *coreSession, ok bool) response {
 	state := "stopped"
-	if corePort > 0 {
+	port := 0
+	var server *serverMetadata
+	if session != nil && session.port > 0 {
 		state = "running"
+		port = session.port
+		server = session.server
 	}
-	_, clientConnected := activeClients[clientID]
 	return response{
 		ID:              id,
 		OK:              ok,
-		Port:            corePort,
+		Port:            port,
 		State:           state,
-		ClientConnected: clientConnected,
-		Server:          activeServer,
+		ClientConnected: session != nil && session.port > 0,
+		Server:          server,
 	}
 }
 
 func expireClients() {
 	now := time.Now()
-	for id, lastSeen := range activeClients {
-		if now.Sub(lastSeen) > clientTimeout {
-			delete(activeClients, id)
+	for id, session := range coreSessions {
+		if now.Sub(session.lastSeen) > clientTimeout || session.coreExited() {
+			session.stopCore()
+			delete(coreSessions, id)
 		}
-	}
-	if coreExited() {
-		activeClients = make(map[string]time.Time)
-	}
-	if len(activeClients) == 0 && corePort != 0 {
-		stopCore()
-		activeServer = nil
-		activeKey = ""
-	}
-}
-
-func coreExited() bool {
-	if coreCmd == nil || coreDone == nil {
-		return false
-	}
-	select {
-	case <-coreDone:
-		return true
-	default:
-		return false
 	}
 }
 
@@ -672,7 +662,7 @@ func shortTail(log *coreOutputLog) string {
 
 // --- proxy core lifecycle ---
 
-func startCore(name, link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
+func (session *coreSession) startCore(clientID, name, link string, raw json.RawMessage, selected *serverMetadata) (int, error) {
 	adapter, err := getCoreAdapter(name)
 	if err != nil {
 		return 0, err
@@ -691,13 +681,23 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 	if err != nil {
 		return 0, err
 	}
-	cfgPath, err := writeCoreConfig(adapter, link, raw, selected, port, dir, "active-config")
+	runtimeDir, err := os.MkdirTemp(dir, "core-instance-*")
+	if err != nil {
+		return 0, fmt.Errorf("создание каталога экземпляра ядра: %w", err)
+	}
+	keepRuntimeDir := false
+	defer func() {
+		if !keepRuntimeDir {
+			_ = os.RemoveAll(runtimeDir)
+		}
+	}()
+	cfgPath, err := writeCoreConfig(adapter, link, raw, selected, port, runtimeDir, "active-config")
 	if err != nil {
 		return 0, fmt.Errorf("конфиг %s: %w", adapter.Name(), err)
 	}
-	stopCore()
-	coreLogPath := filepath.Join(dir, "logs", adapter.Name()+".log")
-	cmd, coreLog, err := startCoreProcessWithLog(adapter, cfgPath, dir, coreLogPath)
+	instanceHash := sha256.Sum256([]byte(clientID))
+	coreLogPath := filepath.Join(dir, "logs", fmt.Sprintf("%s-%x.log", adapter.Name(), instanceHash[:6]))
+	cmd, coreLog, err := startCoreProcessWithLog(adapter, cfgPath, runtimeDir, coreLogPath)
 	if err != nil {
 		_ = os.Remove(cfgPath)
 		return 0, err
@@ -731,32 +731,52 @@ func startCore(name, link string, raw json.RawMessage, selected *serverMetadata)
 			adapter.Name(), coreReadyTimeout, shortTail(coreLog))
 	}
 
-	coreCmd = cmd
-	corePort = port
-	corePortRelease = releasePort
+	session.cmd = cmd
+	session.port = port
+	session.portRelease = releasePort
 	keepPortLease = true
-	coreDone = done
-	coreConfigPath = cfgPath
+	session.done = done
+	session.configPath = cfgPath
+	session.runtimeDir = runtimeDir
+	keepRuntimeDir = true
 	return port, nil
 }
 
-func stopCore() {
-	if coreCmd != nil && coreCmd.Process != nil {
-		_ = terminateCoreProcess(coreCmd)
-		if coreDone != nil {
-			<-coreDone
+func (session *coreSession) stopCore() {
+	if session.cmd != nil && session.cmd.Process != nil {
+		_ = terminateCoreProcess(session.cmd)
+		if session.done != nil {
+			<-session.done
 		}
 	}
-	coreCmd = nil
-	corePort = 0
-	coreDone = nil
-	if corePortRelease != nil {
-		corePortRelease()
-		corePortRelease = nil
+	session.cmd = nil
+	session.port = 0
+	session.done = nil
+	if session.portRelease != nil {
+		session.portRelease()
+		session.portRelease = nil
 	}
-	if coreConfigPath != "" {
-		_ = os.Remove(coreConfigPath)
-		coreConfigPath = ""
+	if session.configPath != "" {
+		_ = os.Remove(session.configPath)
+		session.configPath = ""
+	}
+	if session.runtimeDir != "" {
+		_ = os.RemoveAll(session.runtimeDir)
+		session.runtimeDir = ""
+	}
+	session.server = nil
+	session.key = ""
+}
+
+func (session *coreSession) coreExited() bool {
+	if session.cmd == nil || session.done == nil {
+		return false
+	}
+	select {
+	case <-session.done:
+		return true
+	default:
+		return false
 	}
 }
 

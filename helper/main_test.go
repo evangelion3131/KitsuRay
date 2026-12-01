@@ -118,13 +118,8 @@ func TestStopCoreDoesNotDeleteNextActiveConfig(t *testing.T) {
 		t.Fatalf("successive configs share path %q", oldConfigPath)
 	}
 
-	oldCmd, oldPort, oldDone, oldPath, oldRelease := coreCmd, corePort, coreDone, coreConfigPath, corePortRelease
-	coreCmd, corePort, coreDone, coreConfigPath, corePortRelease = nil, 0, nil, oldConfigPath, nil
-	t.Cleanup(func() {
-		coreCmd, corePort, coreDone, coreConfigPath, corePortRelease = oldCmd, oldPort, oldDone, oldPath, oldRelease
-	})
-
-	stopCore()
+	session := &coreSession{configPath: oldConfigPath}
+	session.stopCore()
 	if _, err := os.Stat(nextConfigPath); err != nil {
 		t.Fatalf("stopping previous core removed next config %q: %v", nextConfigPath, err)
 	}
@@ -322,45 +317,39 @@ func TestDaemonRejectsSecondListener(t *testing.T) {
 	}
 }
 
-func TestStopKeepsSharedTunnelUntilLastClientDisconnects(t *testing.T) {
-	oldPort, oldCmd, oldDone, oldRelease := corePort, coreCmd, coreDone, corePortRelease
-	oldClients, oldServer, oldKey := activeClients, activeServer, activeKey
-	t.Cleanup(func() {
-		corePort, coreCmd, coreDone, corePortRelease = oldPort, oldCmd, oldDone, oldRelease
-		activeClients, activeServer, activeKey = oldClients, oldServer, oldKey
-	})
-
-	coreCmd, coreDone, corePortRelease = nil, nil, nil
-	corePort = 1080
-	activeClients = map[string]time.Time{
-		"profile-a": time.Now(),
-		"profile-b": time.Now(),
+func TestStopAffectsOnlyItsCoreSession(t *testing.T) {
+	oldSessions := coreSessions
+	t.Cleanup(func() { coreSessions = oldSessions })
+	now := time.Now()
+	coreSessions = map[string]*coreSession{
+		"profile-a": {
+			port:     1080,
+			server:   &serverMetadata{Name: "Server A", Host: "a.example.com", Port: 443, Protocol: "vless"},
+			key:      "config-a",
+			lastSeen: now,
+		},
+		"profile-b": {
+			port:     1081,
+			server:   &serverMetadata{Name: "Server B", Host: "b.example.com", Port: 443, Protocol: "vless"},
+			key:      "config-b",
+			lastSeen: now,
+		},
 	}
-	activeServer = &serverMetadata{Name: "Current", Host: "example.com", Port: 443, Protocol: "vless"}
-	activeKey = "shared"
 
 	res := handle(request{ID: 1, Cmd: "stop", ClientID: "profile-a"})
-	if !res.OK || res.ClientConnected || res.Port != 1080 || res.Server == nil {
-		t.Fatalf("first stop response = %+v, want shared connection retained", res)
+	if !res.OK || res.ClientConnected || res.Port != 0 || res.Server != nil {
+		t.Fatalf("stop response = %+v, want only profile-a stopped", res)
 	}
-	if _, active := activeClients["profile-b"]; !active {
-		t.Fatal("other profile was disconnected")
+	if _, active := coreSessions["profile-a"]; active {
+		t.Fatal("profile-a session remains after stop")
 	}
-
-	res = handle(request{ID: 2, Cmd: "stop", ClientID: "profile-b"})
-	if !res.OK || res.Port != 0 || res.Server != nil {
-		t.Fatalf("last stop response = %+v, want tunnel stopped", res)
+	res = handle(request{ID: 2, Cmd: "status", ClientID: "profile-b"})
+	if !res.OK || !res.ClientConnected || res.Port != 1081 || res.Server == nil || res.Server.Name != "Server B" {
+		t.Fatalf("profile-b status = %+v, want its independent core unchanged", res)
 	}
 }
 
-func TestStartingSameConfigReusesSharedTunnel(t *testing.T) {
-	oldPort, oldCmd, oldDone := corePort, coreCmd, coreDone
-	oldClients, oldServer, oldKey := activeClients, activeServer, activeKey
-	t.Cleanup(func() {
-		corePort, coreCmd, coreDone = oldPort, oldCmd, oldDone
-		activeClients, activeServer, activeKey = oldClients, oldServer, oldKey
-	})
-
+func TestStartingSameConfigReusesOnlyItsCoreSession(t *testing.T) {
 	req := request{
 		ID:       1,
 		Cmd:      "start",
@@ -369,26 +358,34 @@ func TestStartingSameConfigReusesSharedTunnel(t *testing.T) {
 		Server:   &serverMetadata{Name: "Same server", Host: "example.com", Port: 443, Protocol: "vless"},
 	}
 
-	coreCmd, coreDone = nil, nil
-	corePort = 1080
-	activeClients = map[string]time.Time{"profile-a": time.Now()}
-	activeServer = &serverMetadata{Name: "Previous label", Host: "example.com", Port: 443, Protocol: "vless"}
-	activeKey = connectionKey(req)
+	oldSessions := coreSessions
+	t.Cleanup(func() { coreSessions = oldSessions })
+	coreSessions = map[string]*coreSession{
+		"profile-a": {
+			port:     1080,
+			server:   &serverMetadata{Name: "Profile A server", Host: "a.example.com", Port: 443, Protocol: "vless"},
+			key:      "unrelated",
+			lastSeen: time.Now(),
+		},
+		"profile-b": {
+			port:     1081,
+			server:   &serverMetadata{Name: "Previous label", Host: "example.com", Port: 443, Protocol: "vless"},
+			key:      connectionKey(req),
+			lastSeen: time.Now(),
+		},
+	}
 
 	res := handle(req)
-	if !res.OK || !res.ClientConnected || res.Port != 1080 {
-		t.Fatalf("start response = %+v, want existing tunnel reused", res)
-	}
-	if _, active := activeClients["profile-a"]; !active {
-		t.Fatal("starting the same server disconnected the first profile")
+	if !res.OK || !res.ClientConnected || res.Port != 1081 {
+		t.Fatalf("start response = %+v, want profile-b's existing tunnel reused", res)
 	}
 	if res.Server == nil || res.Server.Name != "Same server" {
 		t.Fatalf("server metadata = %+v, want new display name", res.Server)
 	}
 
 	res = handle(request{ID: 2, Cmd: "status", ClientID: "profile-a"})
-	if !res.ClientConnected || res.Server == nil || res.Server.Name != "Same server" {
-		t.Fatalf("other profile status = %+v, want synchronized server", res)
+	if !res.ClientConnected || res.Port != 1080 || res.Server == nil || res.Server.Name != "Profile A server" {
+		t.Fatalf("profile-a status = %+v, want its independent server and port", res)
 	}
 }
 
