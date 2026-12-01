@@ -1,17 +1,17 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package
-    Name="vless-eevee"
-    Manufacturer="vless-eevee"
+    Name="KitsuRay"
+    Manufacturer="KitsuRay"
     Version="$(var.AppVersion)"
     UpgradeCode="{B7E4C2A1-3F5D-4A6E-9C8B-1D2E3F4A5B6C}"
     Scope="perMachine">
-    <Icon Id="VlessEeveeIcon" SourceFile="$(var.PayloadDir)\icon.ico" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of vless-eevee is already installed." />
+    <Icon Id="KitsuRayIcon" SourceFile="$(var.PayloadDir)\icon.ico" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of KitsuRay is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <CustomAction
       Id="StartWorker"
       FileRef="HelperExe"
-      ExeCommand="-daemon -data-dir &quot;[LocalAppDataFolder]vless-eevee&quot;"
+      ExeCommand="-daemon -data-dir &quot;[LocalAppDataFolder]kitsuray&quot;"
       Execute="immediate"
       Impersonate="yes"
       Return="asyncNoWait" />
@@ -22,14 +22,23 @@
       Execute="immediate"
       Impersonate="yes"
       Return="ignore" />
+    <CustomAction
+      Id="CleanupLegacyProcesses"
+      FileRef="HelperExe"
+      ExeCommand="-cleanup-legacy"
+      Execute="deferred"
+      Impersonate="no"
+      Return="check" />
     <InstallExecuteSequence>
+      <Custom Action="CleanupLegacyProcesses" After="InstallFiles"
+              Condition="NOT REMOVE" />
       <Custom Action="StartWorker" After="InstallFinalize"
               Condition="NOT REMOVE" />
       <Custom Action="StopWorker" Before="RemoveFiles"
               Condition="REMOVE=&quot;ALL&quot;" />
     </InstallExecuteSequence>
 
-    <Feature Id="Main" Title="vless-eevee" Level="1">
+    <Feature Id="Main" Title="KitsuRay" Level="1">
       <ComponentGroupRef Id="ApplicationFiles" />
       <ComponentRef Id="NativeMessagingRegistration" />
       <ComponentRef Id="StartMenuShortcut" />
@@ -38,10 +47,10 @@
 
   <Fragment>
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="vless-eevee" />
+      <Directory Id="INSTALLFOLDER" Name="KitsuRay" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="ApplicationProgramsFolder" Name="vless-eevee" />
+      <Directory Id="ApplicationProgramsFolder" Name="KitsuRay" />
     </StandardDirectory>
 
     <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
@@ -61,7 +70,7 @@
         <File Id="TrayExe" Source="$(var.PayloadDir)\tray.exe" KeyPath="yes" />
       </Component>
       <Component Id="Updater" Guid="*">
-        <File Source="$(var.PayloadDir)\vless-eevee-updater.exe" KeyPath="yes" />
+        <File Source="$(var.PayloadDir)\kitsuray-updater.exe" KeyPath="yes" />
       </Component>
       <Component Id="ComponentsMetadata" Guid="*">
         <File Source="$(var.PayloadDir)\components.json" KeyPath="yes" />
@@ -75,7 +84,13 @@
     </ComponentGroup>
 
     <Component Id="NativeMessagingRegistration" Directory="INSTALLFOLDER" Guid="*">
-      <File Source="$(var.PayloadDir)\com.vless.eevee.helper.json" KeyPath="yes" />
+      <File Source="$(var.PayloadDir)\com.kitsuray.helper.json" KeyPath="yes" />
+      <RegistryKey Root="HKLM" Key="Software\Google\Chrome\NativeMessagingHosts\com.kitsuray.helper">
+        <RegistryValue
+          Type="string"
+          Value="[INSTALLFOLDER]com.kitsuray.helper.json" />
+      </RegistryKey>
+      <File Source="$(var.PayloadDir)\com.vless.eevee.helper.json" />
       <RegistryKey Root="HKLM" Key="Software\Google\Chrome\NativeMessagingHosts\com.vless.eevee.helper">
         <RegistryValue
           Type="string"
@@ -84,23 +99,23 @@
       <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run">
         <RegistryValue
           Type="expandable"
-          Name="vless-eevee-worker"
-          Value="&quot;[INSTALLFOLDER]helper.exe&quot; -daemon -data-dir &quot;%LOCALAPPDATA%\vless-eevee&quot;" />
+          Name="KitsuRay-worker"
+          Value="&quot;[INSTALLFOLDER]helper.exe&quot; -daemon -data-dir &quot;%LOCALAPPDATA%\kitsuray&quot;" />
       </RegistryKey>
       <RegistryKey Root="HKCU" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run">
         <RegistryValue
           Type="expandable"
-          Name="vless-eevee-tray"
-          Value="&quot;[INSTALLFOLDER]tray.exe&quot; -data-dir &quot;%LOCALAPPDATA%\vless-eevee&quot;" />
+          Name="KitsuRay-tray"
+          Value="&quot;[INSTALLFOLDER]tray.exe&quot; -data-dir &quot;%LOCALAPPDATA%\kitsuray&quot;" />
       </RegistryKey>
     </Component>
 
     <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="*">
       <Shortcut
-        Id="VlessEeveeStartMenuShortcut"
-        Name="vless-eevee"
+        Id="KitsuRayStartMenuShortcut"
+        Name="KitsuRay"
         Target="[#TrayExe]"
-        Icon="VlessEeveeIcon"
+        Icon="KitsuRayIcon"
         WorkingDirectory="INSTALLFOLDER" />
       <RemoveFolder
         Id="RemoveApplicationProgramsFolder"
@@ -108,7 +123,7 @@
         On="uninstall" />
       <RegistryValue
         Root="HKLM"
-        Key="Software\vless-eevee"
+        Key="Software\kitsuray"
         Name="StartMenuShortcut"
         Type="integer"
         Value="1"

@@ -1,4 +1,4 @@
-name: Build vless-eevee installers
+name: Build KitsuRay installers
 
 on:
   push:
@@ -93,11 +93,11 @@ jobs:
           mkdir -p dist
           for package in dist/*.deb; do
             architecture="$(dpkg-deb -f "$package" Architecture)"
-            target="dist/vless-eevee.${TAG}.linux.${architecture}.deb"
+            target="dist/kitsuray.${TAG}.linux.${architecture}.deb"
             if [ "$package" != "$target" ]; then mv "$package" "$target"; fi
           done
           for package in dist/*.msi; do
-            target="dist/vless-eevee.${TAG}.windows.x64.msi"
+            target="dist/kitsuray.${TAG}.windows.x64.msi"
             if [ "$package" != "$target" ]; then mv "$package" "$target"; fi
           done
           python3 - <<'PY'
@@ -107,7 +107,7 @@ jobs:
           import re
           from pathlib import Path
 
-          with zipfile.ZipFile("dist/vless-eevee.extension.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+          with zipfile.ZipFile("dist/kitsuray.extension.zip", "w", zipfile.ZIP_DEFLATED) as archive:
               for path in sorted(Path("extension").rglob("*")):
                   if not path.is_file():
                       continue
@@ -168,35 +168,25 @@ jobs:
           cores = components["cores"]
           geo = components["geo"]
           extension_version = components["extension"]
-          print(f"""# vless-eevee v{version}
+          print(f"""# KitsuRay v{version}
 
-          ## Новое
+          ## Highlights
 
-          - **Три новые темы оформления:** Midnight, Aurora и Sunset. Теперь доступно восемь тем.
-          - **Быстрый вызов.** Расширение открывается сочетанием клавиш **Alt+Shift+V**. Подсказка с сочетанием показана в заголовке.
-          - **Вставка ссылки из буфера обмена.** Добавить подписку можно одним нажатием: ссылка подставляется из буфера обмена.
-          - **Индикаторы сканирования.** Во время пинга и теста скорости для каждой подписки отображаются прогресс-бар и счётчик проверенных серверов. Кнопки на это время превращаются в красную кнопку остановки.
-          - **Поддержка проекта.** В заголовок добавлена ссылка на поддержку через Donation Alerts.
+          - Rebranded the browser extension, desktop Helper, tray app, installers, and update manager as KitsuRay. Existing vless-eevee installations are migrated during upgrade.
+          - Added English and Russian UI language selection, with English as the default. The update manager and About Project window follow the selected language.
+          - Added a tray menu item to open the proxy core logs folder.
+          - Added browser extension metadata translations for English, Russian, Simplified Chinese, Turkish, Spanish, Brazilian Portuguese, Vietnamese, Indonesian, and German.
+          - Added English and localized README guides with a language switcher.
 
-          ## Улучшения
+          ## Improvements
 
-          - Кнопка добавления подписки, а также кнопки пинга и проверки скорости заменены иконками в едином оформлении.
-          - Добавлены skeleton-заглушки на время загрузки данных о сервере и блока «Исключить текущий сайт».
-          - Доработаны существующие темы и декоративные элементы интерфейса.
-          - Тема System: статусы подключения оформлены цветными бейджами (зелёный, красный, жёлтый).
-          - Тема Mono: у кнопки питания появился адаптивный hover-эффект.
+          - Improved updater release metadata validation and transactional component updates.
+          - Added safer platform-specific installer migration and legacy cleanup.
+          - Persisted running proxy core output under the KitsuRay data directory so it can be opened from the tray.
 
-          ## Исправления
+          ## Update
 
-          - Тема Neon: свечение кнопки питания больше не обрезается по краям.
-
-          ## Для разработчиков
-
-          - Добавлены и обновлены проверки исходников для тем, манифеста и нового интерфейса.
-
-          ## Обновление
-
-          Расширение обновляется через Chrome Web Store. Пакет helper при необходимости обновляется через менеджер обновлений. После обновления перезагрузите расширение или перезапустите браузер.
+          Installers include the Helper, Worker, updater, and proxy cores. Install the browser extension separately from the Chrome Web Store, or use the ZIP asset for manual installation. macOS packages and portable archives are attached when local builds are available.
 
           ## Установка расширения из архива
 
@@ -216,20 +206,20 @@ jobs:
 
           | Платформа | Артефакт |
           |---|---|
-          | Linux (amd64) | `vless-eevee.v{version}.linux.amd64.deb` |
-          | Linux (arm64) | `vless-eevee.v{version}.linux.arm64.deb` |
-          | Windows (x64) | `vless-eevee.v{version}.windows.x64.msi` |
-          | macOS (x64) | `vless-eevee.v{version}.macos.x64.pkg` |
-          | macOS (arm64) | `vless-eevee.v{version}.macos.arm64.pkg` |
-          | Portable Linux | `vless-eevee.linux.<amd64-or-arm64>.portable.tar.gz` |
-          | Portable Windows | `vless-eevee.windows.x64.portable.zip` |
-          | Расширение | `vless-eevee.extension.zip` |
-          | Проверка релиза | `checksums.txt`, `manifest.json` |
+          | Linux (amd64) | `kitsuray.v{version}.linux.amd64.deb` |
+          | Linux (arm64) | `kitsuray.v{version}.linux.arm64.deb` |
+          | Windows (x64) | `kitsuray.v{version}.windows.x64.msi` |
+          | macOS (x64) | `kitsuray.v{version}.macos.x64.pkg` |
+          | macOS (arm64) | `kitsuray.v{version}.macos.arm64.pkg` |
+          | Portable Linux | `kitsuray.linux.<amd64-or-arm64>.portable.tar.gz` |
+          | Portable Windows | `kitsuray.windows.x64.portable.zip` |
+          | Browser extension | `kitsuray.extension.zip` |
+          | Release verification | `checksums.txt`, `manifest.json` |
 
           ### Версии компонентов
 
-          Worker: {components["helper"]} · Расширение: {extension_version} · Xray: {cores["xray"]} · sing-box: {cores["sing-box"]}
-          · Mihomo: {cores["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
+          Worker: {components["helper"]} · Extension: {extension_version} · Xray: {cores["xray"]} · sing-box: {components["cores"]["sing-box"]}
+          · Mihomo: {components["cores"]["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
           """)
           PY
           )

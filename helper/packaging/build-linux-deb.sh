@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ARCH="${1:-}"
-HOST_NAME="com.vless.eevee.helper"
+HOST_NAME="com.kitsuray.helper"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
 ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
 EXTENSION_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
@@ -33,7 +33,7 @@ esac
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 PACKAGE_ROOT="$TMP_DIR/package"
-APP_DIR="$PACKAGE_ROOT/opt/vless-eevee"
+APP_DIR="$PACKAGE_ROOT/opt/kitsuray"
 mkdir -p "$APP_DIR"
 
 (
@@ -52,7 +52,7 @@ mkdir -p "$APP_DIR"
 (
   cd "$REPO_ROOT/helper/updater"
   CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build \
-    -o "$APP_DIR/vless-eevee-updater" .
+    -o "$APP_DIR/kitsuray-updater" .
 )
 
 XRAY_VERSION="$(curl --fail --silent --show-error --location \
@@ -64,18 +64,18 @@ curl --fail --location --retry 3 \
 unzip -j -o "$TMP_DIR/xray.zip" xray geoip.dat geosite.dat -d "$APP_DIR"
 python3 "$SCRIPT_DIR/download-cores.py" linux "$GOARCH" "$APP_DIR" \
   --helper-version "$VERSION" --xray-version "$XRAY_VERSION"
-chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
+chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/kitsuray-updater" \
   "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 
 mkdir -p "$PACKAGE_ROOT/lib/systemd/system"
-cat > "$PACKAGE_ROOT/lib/systemd/system/vless-eevee-worker.service" << 'EOF'
+cat > "$PACKAGE_ROOT/lib/systemd/system/kitsuray-worker.service" << 'EOF'
 [Unit]
-Description=vless-eevee background worker
+Description=KitsuRay background worker
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/opt/vless-eevee/helper -daemon -data-dir /var/lib/vless-eevee
+ExecStart=/opt/kitsuray/helper -daemon -data-dir /var/lib/kitsuray
 Restart=always
 RestartSec=2
 
@@ -85,25 +85,25 @@ EOF
 
 mkdir -p "$PACKAGE_ROOT/etc/xdg/autostart"
 mkdir -p "$PACKAGE_ROOT/usr/share/pixmaps"
-cp "$REPO_ROOT/extension/icons/icon128.png" "$PACKAGE_ROOT/usr/share/pixmaps/vless-eevee.png"
-cat > "$PACKAGE_ROOT/etc/xdg/autostart/vless-eevee-tray.desktop" << 'EOF'
+cp "$REPO_ROOT/extension/icons/icon128.png" "$PACKAGE_ROOT/usr/share/pixmaps/kitsuray.png"
+cat > "$PACKAGE_ROOT/etc/xdg/autostart/kitsuray-tray.desktop" << 'EOF'
 [Desktop Entry]
 Type=Application
-Name=vless-eevee
-Comment=vless-eevee update helper
-Exec=/opt/vless-eevee/tray -data-dir /var/lib/vless-eevee
-Icon=vless-eevee
+Name=KitsuRay
+Comment=KitsuRay update helper
+Exec=/opt/kitsuray/tray -data-dir /var/lib/kitsuray
+Icon=kitsuray
 Terminal=false
 Categories=Network;
 EOF
 mkdir -p "$PACKAGE_ROOT/usr/share/applications"
-cat > "$PACKAGE_ROOT/usr/share/applications/vless-eevee.desktop" << 'EOF'
+cat > "$PACKAGE_ROOT/usr/share/applications/kitsuray.desktop" << 'EOF'
 [Desktop Entry]
 Type=Application
-Name=vless-eevee
+Name=KitsuRay
 Comment=VLESS helper and update tray
-Exec=/opt/vless-eevee/tray -data-dir /var/lib/vless-eevee
-Icon=vless-eevee
+Exec=/opt/kitsuray/tray -data-dir /var/lib/kitsuray
+Icon=kitsuray
 Terminal=false
 Categories=Network;
 EOF
@@ -115,8 +115,17 @@ for host_dir in \
   cat > "$host_dir/$HOST_NAME.json" << EOF
 {
   "name": "$HOST_NAME",
-  "description": "vless-eevee helper",
-  "path": "/opt/vless-eevee/helper",
+  "description": "KitsuRay helper",
+  "path": "/opt/kitsuray/helper",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/", "chrome-extension://$LEGACY_EXTENSION_ID/"]
+}
+EOF
+  cat > "$host_dir/com.vless.eevee.helper.json" << EOF
+{
+  "name": "com.vless.eevee.helper",
+  "description": "KitsuRay helper (legacy host name)",
+  "path": "/opt/kitsuray/helper",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://$EXTENSION_ID/", "chrome-extension://$LEGACY_EXTENSION_ID/"]
 }
@@ -134,24 +143,27 @@ sed \
   "$SCRIPT_DIR/linux/prerm" > "$PACKAGE_ROOT/DEBIAN/prerm"
 chmod 755 "$PACKAGE_ROOT/DEBIAN/postinst" "$PACKAGE_ROOT/DEBIAN/prerm"
 cat > "$PACKAGE_ROOT/DEBIAN/control" << EOF
-Package: vless-eevee
+Package: kitsuray
 Version: $VERSION
 Section: net
 Priority: optional
 Architecture: $ARCH
-Maintainer: vless-eevee
+Maintainer: KitsuRay
 Depends: libayatana-appindicator3-1
-Description: Native messaging helper for the vless-eevee browser extension
- Installs the vless-eevee helper and Xray, sing-box and Mihomo cores for Chromium browsers.
+Provides: vless-eevee
+Conflicts: vless-eevee
+Replaces: vless-eevee
+Description: Native messaging helper for the KitsuRay browser extension
+ Installs the KitsuRay helper and Xray, sing-box and Mihomo cores for Chromium browsers.
 EOF
 find "$PACKAGE_ROOT" -type d -exec chmod 755 {} +
 find "$PACKAGE_ROOT" -type f -exec chmod 644 {} +
-chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/vless-eevee-updater" \
+chmod 755 "$APP_DIR/helper" "$APP_DIR/tray" "$APP_DIR/kitsuray-updater" \
   "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo" \
   "$PACKAGE_ROOT/DEBIAN/postinst" "$PACKAGE_ROOT/DEBIAN/prerm"
 
 mkdir -p "$OUTPUT_DIR"
-OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.linux.${ARCH}.deb"
+OUTPUT="$OUTPUT_DIR/kitsuray.v${VERSION}.linux.${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PACKAGE_ROOT" "$OUTPUT"
 
 PORTABLE_DIR="$TMP_DIR/portable"
@@ -160,5 +172,5 @@ cp -a "$APP_DIR/." "$PORTABLE_DIR/"
 mkdir -p "$PORTABLE_DIR/extension"
 cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
 cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-linux-${ARCH}.json"
-tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/vless-eevee.linux.${ARCH}.portable.tar.gz" .
+tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/kitsuray.linux.${ARCH}.portable.tar.gz" .
 echo "Created $OUTPUT"

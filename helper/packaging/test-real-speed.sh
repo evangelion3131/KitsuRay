@@ -25,4 +25,4 @@ unzip -j -o "$TMP_DIR/xray.zip" xray -d "$CORE_DIR"
 chmod 755 "$CORE_DIR/xray"
 
 cd "$REPO_ROOT/helper"
-VLESS_EEVEE_REAL_CORES="$CORE_DIR" go test -run '^TestRealCoreSpeedMeasurement$' -count=1 -v
+KITSURAY_REAL_CORES="$CORE_DIR" go test -run '^TestRealCoreSpeedMeasurement$' -count=1 -v

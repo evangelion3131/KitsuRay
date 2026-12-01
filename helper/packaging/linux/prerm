@@ -20,16 +20,19 @@ remove_brave_host() {
     IFS=: read -r _ _ _ _ _ home _ <<EOF
 $entry
 EOF
-    manifest="$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.vless.eevee.helper.json"
-    if [ -f "$manifest" ] && grep -Fq '"path": "/opt/vless-eevee/helper"' "$manifest"; then
-        rm -f "$manifest"
-    fi
+    manifest="$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.kitsuray.helper.json"
+    legacy_manifest="$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.vless.eevee.helper.json"
+    for manifest in "$manifest" "$legacy_manifest"; do
+        if [ -f "$manifest" ] && grep -Fq '"path": "/opt/kitsuray/helper"' "$manifest"; then
+            rm -f "$manifest"
+        fi
+    done
 }
 
 if [ "$1" = remove ] || [ "$1" = deinstall ]; then
-    systemctl disable --now vless-eevee-worker.service >/dev/null 2>&1 || true
-    systemctl reset-failed vless-eevee-worker.service >/dev/null 2>&1 || true
-    rm -f /var/lib/vless-eevee/vless-eevee.crx /var/lib/vless-eevee/extension-version.txt
+    systemctl disable --now kitsuray-worker.service >/dev/null 2>&1 || true
+    systemctl reset-failed kitsuray-worker.service >/dev/null 2>&1 || true
+    rm -f /var/lib/kitsuray/kitsuray.crx /var/lib/kitsuray/extension-version.txt
     remove_extension_policies
     getent passwd | while IFS=: read -r _ _ uid _ _ home _; do
         if [ "$uid" -ge 1000 ]; then

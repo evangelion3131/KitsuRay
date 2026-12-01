@@ -6,7 +6,8 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Manifest = Get-Content (Join-Path $RepoRoot "extension\manifest.json") -Raw | ConvertFrom-Json
 $Version = $Manifest.version
-$HostName = "com.vless.eevee.helper"
+$HostName = "com.kitsuray.helper"
+$LegacyHostName = "com.vless.eevee.helper"
 $IdDefinitions = Get-Content (Join-Path $RepoRoot "helper\extension-ids.issinc") -Raw
 if ($IdDefinitions -notmatch '#define CurrentExtensionId "([^"]+)"') {
     throw "Current extension ID is missing from helper\extension-ids.issinc."
@@ -20,7 +21,7 @@ $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToStri
 $PayloadDir = Join-Path $TempDir "payload"
 $XrayArchive = Join-Path $TempDir "xray.zip"
 $OutputDir = Join-Path $RepoRoot "dist"
-$OutputPath = Join-Path $OutputDir "vless-eevee.v$Version.windows.x64.msi"
+$OutputPath = Join-Path $OutputDir "kitsuray.v$Version.windows.x64.msi"
 
 New-Item -ItemType Directory -Force -Path $PayloadDir, $OutputDir | Out-Null
 
@@ -53,7 +54,7 @@ try {
     try {
         $env:GOOS = "windows"
         $env:GOARCH = "amd64"
-        go build -ldflags "-H=windowsgui" -o (Join-Path $PayloadDir "vless-eevee-updater.exe") .
+        go build -ldflags "-H=windowsgui" -o (Join-Path $PayloadDir "kitsuray-updater.exe") .
         if ($LASTEXITCODE -ne 0) { throw "Go updater build failed." }
     } finally {
         Pop-Location
@@ -82,17 +83,24 @@ try {
 
     $NativeManifest = @{
         name            = $HostName
-        description     = "vless-eevee helper"
-        path            = "C:\Program Files\vless-eevee\helper.exe"
+        description     = "KitsuRay helper"
+        path            = "C:\Program Files\KitsuRay\helper.exe"
         type            = "stdio"
         allowed_origins = @("chrome-extension://$ExtensionId/", "chrome-extension://$LegacyExtensionId/")
     } | ConvertTo-Json
     Set-Content -Path (Join-Path $PayloadDir "$HostName.json") -Value $NativeManifest -Encoding ascii
+    $LegacyNativeManifest = @{
+        name            = $LegacyHostName
+        description     = "KitsuRay helper (legacy host name)"
+        path            = "C:\Program Files\KitsuRay\helper.exe"
+        type            = "stdio"
+        allowed_origins = @("chrome-extension://$ExtensionId/", "chrome-extension://$LegacyExtensionId/")
+    } | ConvertTo-Json
+    Set-Content -Path (Join-Path $PayloadDir "$LegacyHostName.json") -Value $LegacyNativeManifest -Encoding ascii
 
     $PortableDir = Join-Path $TempDir "portable"
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
-    New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
-    Get-ChildItem -LiteralPath $PayloadDir -Exclude "$HostName.json", "icon.ico" |
+    Get-ChildItem -LiteralPath $PayloadDir -Exclude "$HostName.json", "$LegacyHostName.json", "icon.ico" |
         Copy-Item -Destination $PortableDir -Recurse -Force
     $PortableExtensionDir = Join-Path $PortableDir "extension"
     New-Item -ItemType Directory -Force -Path $PortableExtensionDir | Out-Null
@@ -100,14 +108,14 @@ try {
         -Destination $PortableExtensionDir -Recurse -Force
     Copy-Item (Join-Path $PayloadDir "components.json") (Join-Path $OutputDir "components-windows-x64.json")
     Compress-Archive -Path (Join-Path $PortableDir "*") `
-        -DestinationPath (Join-Path $OutputDir "vless-eevee.windows.x64.portable.zip") -Force
+        -DestinationPath (Join-Path $OutputDir "kitsuray.windows.x64.portable.zip") -Force
 
     & $Wix build `
         -arch x64 `
         -d "AppVersion=$Version" `
         -d "PayloadDir=$PayloadDir" `
         -o $OutputPath `
-        (Join-Path $PSScriptRoot "windows\vless-eevee.wxs")
+        (Join-Path $PSScriptRoot "windows\KitsuRay.wxs")
     if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed." }
 
     Write-Host "Created $OutputPath"

@@ -11,7 +11,7 @@ import io
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-HOST_NAME = "com.vless.eevee.helper"
+HOST_NAME = "com.kitsuray.helper"
 ID_SOURCE = ROOT / "helper/extension-ids.issinc"
 ID_TEXT = ID_SOURCE.read_text()
 CURRENT_ID_MATCH = re.search(r'^#define CurrentExtensionId "([a-z]+)"$', ID_TEXT, re.MULTILINE)
@@ -37,13 +37,18 @@ def fail(message):
 def check_origin_references(path, expected):
     source = path.read_text()
     origins = re.findall(r'chrome-extension://([^/\"\\]+)', source)
-    if origins != expected:
+    if origins not in (expected, expected * 2):
         fail(f"{path.relative_to(ROOT)} must contain only the current and migration origins")
 
 
 manifest = json.loads((ROOT / "extension/manifest.json").read_text())
-if manifest["name"] != "vless-eevee":
-    fail("extension name is not vless-eevee")
+localized_name = manifest.get("name")
+if localized_name == "__MSG_extension_name__":
+    localized_name = json.loads(
+        (ROOT / "extension/_locales/en/messages.json").read_text()
+    ).get("extension_name", {}).get("message")
+if localized_name != "KitsuRay":
+    fail("extension name is not KitsuRay")
 if manifest["manifest_version"] != 3:
     fail("extension is not Manifest V3")
 if "update_url" in manifest:
@@ -81,6 +86,10 @@ if 'const fetchViaHelper = (url) => callHelper("fetchSub", { url }, 20000);' not
         "res = await fetchRaw(url)" not in subscription_source or \
         'case "fetchSub":' not in helper_source or "client.Get(subURL)" not in helper_source:
     fail("subscription downloads must remain delegated from the service worker to native helper")
+if 'const HOST_NAME = "com.kitsuray.helper"' not in background_source or \
+        'const LEGACY_HOST_NAME = "com.vless.eevee.helper"' not in background_source or \
+        "sendPendingRequest(id, request, LEGACY_HOST_NAME)" not in background_source:
+    fail("extension must fall back to the legacy Native Messaging host during upgrade")
 
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
@@ -172,10 +181,12 @@ linux_text = scripts[0].read_text()
 check_origin_references(ROOT / "helper/install/install-linux.sh", ["$EXT_ID", "$LEGACY_EXT_ID"])
 check_origin_references(ROOT / "helper/install/install-macos.sh", ["$EXT_ID", "$LEGACY_EXT_ID"])
 check_origin_references(ROOT / "helper/install/install-windows.ps1", ["$ExtensionId", "$LegacyExtensionId"])
-check_origin_references(ROOT / "helper/install/vless-eevee.iss", ["{#CurrentExtensionId}", "{#LegacyExtensionId}"])
+check_origin_references(ROOT / "helper/install/KitsuRay.iss", ["{#CurrentExtensionId}", "{#LegacyExtensionId}"])
 check_origin_references(scripts[0], ["$EXTENSION_ID", "$LEGACY_EXTENSION_ID"])
 check_origin_references(scripts[1], [
     "__CURRENT_EXTENSION_ID__", "__LEGACY_EXTENSION_ID__",
+    "__CURRENT_EXTENSION_ID__", "__LEGACY_EXTENSION_ID__",
+    "$EXTENSION_ID", "$LEGACY_EXTENSION_ID",
     "$EXTENSION_ID", "$LEGACY_EXTENSION_ID",
 ])
 check_origin_references(scripts[2], ["$ExtensionId", "$LegacyExtensionId"])
@@ -186,12 +197,12 @@ if HOST_NAME not in linux_text:
     fail("Linux package is missing stable native messaging identifiers")
 if "allowed_origins" not in linux_text or "$EXTENSION_ID/" not in linux_text or "$LEGACY_EXTENSION_ID/" not in linux_text:
     fail("Linux package must allow only current and migration extension origins")
-if "/opt/vless-eevee/helper" not in linux_text:
+if "/opt/kitsuray/helper" not in linux_text:
     fail("Linux package has wrong helper path")
 if 'cd "$REPO_ROOT/helper"\n  # Use libc/NSS DNS resolution' not in linux_text or \
         'CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" go build' not in linux_text:
     fail("Linux helper must use the system DNS resolver")
-if 'OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.linux.${ARCH}.deb"' not in linux_text:
+if 'OUTPUT="$OUTPUT_DIR/kitsuray.v${VERSION}.linux.${ARCH}.deb"' not in linux_text:
     fail("Linux package output must include its version and architecture")
 if 'OUTPUT_DIR="${2:-$REPO_ROOT/dist}"' not in linux_text:
     fail("Linux package must support an isolated output directory")
@@ -200,36 +211,47 @@ if ".crx" in linux_text.lower():
 if 'mkdir -p "$PORTABLE_DIR/extension"' not in linux_text or \
         'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in linux_text:
     fail("Linux portable archive must include the legacy updater compatibility extension")
-if "trayapp" not in linux_text or "vless-eevee-tray.desktop" not in linux_text:
+if "trayapp" not in linux_text or "kitsuray-tray.desktop" not in linux_text:
     fail("Linux package is missing the tray app")
-if "/usr/share/applications/vless-eevee.desktop" not in linux_text:
+if "/usr/share/applications/kitsuray.desktop" not in linux_text:
     fail("Linux package is missing the application launcher")
-if "Exec=/opt/vless-eevee/tray -data-dir /var/lib/vless-eevee" not in linux_text:
+if "Exec=/opt/kitsuray/tray -data-dir /var/lib/kitsuray" not in linux_text:
     fail("Linux application launcher is not configured to start the tray")
 if "Depends: libayatana-appindicator3-1" not in linux_text:
     fail("Linux package is missing the tray runtime dependency")
 
 postinst = (ROOT / "helper/packaging/linux/postinst").read_text()
 prerm = (ROOT / "helper/packaging/linux/prerm").read_text()
-if "vless-eevee-worker.service" not in postinst:
+if "kitsuray-worker.service" not in postinst:
     fail("Linux post-install does not start Worker")
-if "systemctl restart vless-eevee-worker.service" not in postinst:
+if "systemctl restart kitsuray-worker.service" not in postinst:
     fail("Linux post-install does not restart an already running Worker")
+if "mv /var/lib/vless-eevee /var/lib/kitsuray" not in postinst:
+    fail("Linux package must migrate existing worker data")
+for stale_path in (
+    "vless-eevee-worker.service",
+    "/etc/xdg/autostart/vless-eevee-tray.desktop",
+    "/usr/share/applications/vless-eevee.desktop",
+    "rm -rf /opt/vless-eevee",
+    "stop_legacy_processes",
+):
+    if stale_path not in postinst:
+        fail(f"Linux package must remove legacy installation item: {stale_path}")
 if "external_crx" in postinst:
     fail("Linux post-install must not create CRX extension policies")
-if "remove_legacy_extension_policy" not in postinst or "/var/lib/vless-eevee/vless-eevee.crx" not in postinst:
+if "remove_legacy_extension_policy" not in postinst or "/var/lib/kitsuray/vless-eevee.crx" not in postinst:
     fail("Linux post-install must remove policies and files from older CRX installs")
 if "@CURRENT_EXTENSION_ID@" not in postinst or "@LEGACY_EXTENSION_ID@" not in postinst:
     fail("Linux post-install extension policy cleanup must use canonical ID substitutions")
 if 'chrome-extension://@CURRENT_EXTENSION_ID@/' not in postinst or \
         'chrome-extension://@LEGACY_EXTENSION_ID@/' not in postinst:
     fail("Linux Brave Native Messaging manifest is missing an allowed extension origin")
-if "disable --now vless-eevee-worker.service" not in prerm:
+if "disable --now kitsuray-worker.service" not in prerm:
     fail("Linux removal does not stop Worker")
 if "@CURRENT_EXTENSION_ID@" not in prerm or "@LEGACY_EXTENSION_ID@" not in prerm:
     fail("Linux removal must clean extension policy files using canonical IDs")
 
-wix = ROOT / "helper/packaging/windows/vless-eevee.wxs"
+wix = ROOT / "helper/packaging/windows/KitsuRay.wxs"
 try:
     ET.parse(wix)
 except Exception as exc:
@@ -238,15 +260,17 @@ wix_text = wix.read_text()
 for required in ("tray.exe", "sing-box.exe", "mihomo.exe", "StartWorker", "StopWorker", "StartMenuShortcut", HOST_NAME):
     if required not in wix_text:
         fail(f"WiX package is missing {required}")
+if "CleanupLegacyProcesses" not in wix_text or 'ExeCommand="-cleanup-legacy"' not in wix_text:
+    fail("Windows MSI must stop old tray/helper processes during upgrade")
 if ".crx" in wix_text.lower():
     fail("Windows package must not bundle a CRX")
-if '<Icon Id="VlessEeveeIcon"' not in wix_text or 'Icon="VlessEeveeIcon"' not in wix_text:
+if '<Icon Id="KitsuRayIcon"' not in wix_text or 'Icon="KitsuRayIcon"' not in wix_text:
     fail("Windows package must assign the application icon to its shortcut")
-if "LocalAppDataFolder" not in wix_text or "%LOCALAPPDATA%\\vless-eevee" not in wix_text:
+if "LocalAppDataFolder" not in wix_text or "%LOCALAPPDATA%\\kitsuray" not in wix_text:
     fail("Windows worker must keep writable configuration outside the install directory")
 
 mac_text = scripts[1].read_text()
-if "LaunchDaemons/com.vless.eevee.worker.plist" not in mac_text:
+if "LaunchDaemons/com.kitsuray.worker.plist" not in mac_text:
     fail("macOS package is missing LaunchDaemon")
 if "NativeMessagingHosts" not in mac_text:
     fail("macOS package is missing Native Messaging registration")
@@ -254,11 +278,11 @@ if ".crx" in mac_text.lower():
     fail("macOS package must not build or bundle a CRX")
 if "iconutil -c icns" not in mac_text or "CFBundleIconFile" not in mac_text:
     fail("macOS app bundle must include its ICNS application icon")
-if "trayapp" not in mac_text or "LaunchAgents" not in mac_text or "com.vless.eevee.tray.plist" not in mac_text:
+if "trayapp" not in mac_text or "LaunchAgents" not in mac_text or "com.kitsuray.tray.plist" not in mac_text:
     fail("macOS package is missing the tray app")
 if 'OUTPUT="$OUTPUT_DIR/v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' in mac_text:
     fail("macOS package output path is malformed")
-if 'OUTPUT="$OUTPUT_DIR/vless-eevee.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
+if 'OUTPUT="$OUTPUT_DIR/kitsuray.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
     fail("macOS package output must include its version and architecture")
 if 'mkdir -p "$PORTABLE_DIR/extension"' not in mac_text or \
         'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in mac_text:
@@ -269,7 +293,7 @@ if 'chrome-extension://$EXTENSION_ID/' not in mac_text or \
     fail("macOS package must allow both canonical extension origins")
 
 windows_text = scripts[2].read_text()
-if '$OutputPath = Join-Path $OutputDir "vless-eevee.v$Version.windows.x64.msi"' not in windows_text:
+if '$OutputPath = Join-Path $OutputDir "kitsuray.v$Version.windows.x64.msi"' not in windows_text:
     fail("Windows package output must include its version and architecture")
 if '$PortableExtensionDir = Join-Path $PortableDir "extension"' not in windows_text or \
         'Join-Path $RepoRoot "extension\\*"' not in windows_text:
@@ -279,6 +303,15 @@ if ".crx" in windows_text.lower():
 if 'chrome-extension://$ExtensionId/' not in windows_text or \
         'chrome-extension://$LegacyExtensionId/' not in windows_text:
     fail("Windows package must allow both canonical extension origins")
+windows_manual = (ROOT / "helper/install/install-windows.ps1").read_text()
+if "-cleanup-legacy" not in windows_manual or '"vless-eevee-tray"' not in windows_manual:
+    fail("Windows manual installer must stop old processes and remove old tray startup")
+inno = (ROOT / "helper/install/KitsuRay.iss").read_text()
+if "-cleanup-legacy" not in inno or "vless-eevee-updater.exe" not in inno:
+    fail("Inno Setup installer must stop old processes and remove legacy executables")
+legacy_cleanup = (ROOT / "helper/legacy_cleanup_windows.go").read_text()
+if "TerminateProcess" not in legacy_cleanup or "isLegacyExecutablePath" not in legacy_cleanup:
+    fail("Windows legacy cleanup must terminate only verified legacy process paths")
 downloader = ROOT / "helper/packaging/download-cores.py"
 if not downloader.is_file():
     fail("package builds are missing the proxy-core downloader")
@@ -292,20 +325,28 @@ if "codesign --force --sign - \"$APP_DIR/sing-box\"" not in mac_text or \
         "codesign --force --sign - \"$APP_DIR/mihomo\"" not in mac_text:
     fail("macOS package must sign the bundled proxy cores")
 mac_manual_text = (ROOT / "helper/install/install-macos.sh").read_text()
-if 'for binary in helper vless-eevee-updater xray sing-box mihomo' not in mac_manual_text:
+if 'for binary in helper kitsuray-updater xray sing-box mihomo' not in mac_manual_text:
     fail("macOS manual install must sign all installed proxy binaries")
 if 'chrome-extension://$EXT_ID/' not in mac_manual_text or \
         'chrome-extension://$LEGACY_EXT_ID/' not in mac_manual_text:
     fail("macOS manual install must allow both extension origins")
+for mac_installer in (mac_text, mac_manual_text):
+    if r"vless-eevee\.app/Contents/MacOS/tray" not in mac_installer or \
+            "pkill -f" not in mac_installer:
+        fail("macOS installers must stop the old tray and helper processes")
+if "rm -rf /Applications/vless-eevee.app" not in mac_text:
+    fail("macOS package must remove the old application bundle")
 linux_manual_text = (ROOT / "helper/install/install-linux.sh").read_text()
 if 'chrome-extension://$EXT_ID/' not in linux_manual_text or \
         'chrome-extension://$LEGACY_EXT_ID/' not in linux_manual_text:
     fail("Linux manual install must allow both extension origins")
+if "pkill -f" not in linux_manual_text or "vless-eevee-updater" not in linux_manual_text:
+    fail("Linux manual install must stop old processes and remove old binaries")
 windows_manual_text = (ROOT / "helper/install/install-windows.ps1").read_text()
 if 'chrome-extension://$ExtensionId/' not in windows_manual_text or \
         'chrome-extension://$LegacyExtensionId/' not in windows_manual_text:
     fail("Windows manual install must allow both extension origins")
-inno_text = (ROOT / "helper/install/vless-eevee.iss").read_text()
+inno_text = (ROOT / "helper/install/KitsuRay.iss").read_text()
 if '#include "extension-ids.issinc"' not in inno_text or \
         'chrome-extension://{#CurrentExtensionId}/' not in inno_text or \
         'chrome-extension://{#LegacyExtensionId}/' not in inno_text:
@@ -314,7 +355,7 @@ for path in (
     ROOT / "helper/install/install-linux.sh",
     ROOT / "helper/install/install-macos.sh",
     ROOT / "helper/install/install-windows.ps1",
-    ROOT / "helper/install/vless-eevee.iss",
+    ROOT / "helper/install/KitsuRay.iss",
     *scripts,
     ROOT / "helper/packaging/linux/postinst",
     ROOT / "helper/packaging/linux/prerm",
@@ -331,24 +372,24 @@ for path in (
     ROOT / "helper/install/install-linux.sh",
     ROOT / "helper/install/install-macos.sh",
     ROOT / "helper/install/install-windows.ps1",
-    ROOT / "helper/install/vless-eevee.iss",
+    ROOT / "helper/install/KitsuRay.iss",
     *scripts,
 ):
-    if "vless-eevee-updater" not in path.read_text():
+    if "kitsuray-updater" not in path.read_text():
         fail(f"{path.name} does not install the updater")
-if "components.json" not in windows_text or "vless-eevee-updater.exe" not in wix_text:
+if "components.json" not in windows_text or "kitsuray-updater.exe" not in wix_text:
     fail("Windows MSI must install updater metadata and binary")
-if "components.json" not in linux_text or "vless-eevee-updater" not in linux_text:
+if "components.json" not in linux_text or "kitsuray-updater" not in linux_text:
     fail("Linux package must install updater metadata and binary")
-if "components.json" not in mac_text or "vless-eevee-updater" not in mac_text:
+if "components.json" not in mac_text or "kitsuray-updater" not in mac_text:
     fail("macOS package must install updater metadata and binary")
 
 workflow = (ROOT / ".github/workflows/build-installers.yml").read_text()
-if ".crx" in workflow.lower() or "vless-eevee-updates.xml" in workflow:
+if ".crx" in workflow.lower() or "KitsuRay-updates.xml" in workflow:
     fail("release workflow must not build or publish CRX assets")
 for expected in (
-    'target="dist/vless-eevee.${TAG}.linux.${architecture}.deb"',
-    'target="dist/vless-eevee.${TAG}.windows.x64.msi"',
+    'target="dist/kitsuray.${TAG}.linux.${architecture}.deb"',
+    'target="dist/kitsuray.${TAG}.windows.x64.msi"',
     'if tag != f"v{version}":',
 ):
     if expected not in workflow:
@@ -370,16 +411,15 @@ tray_main = ROOT / "helper/trayapp/main.go"
 tray_dir = ROOT / "helper/trayapp"
 about_icon = tray_dir / "assets/about.png"
 tray_icon = tray_dir / "icon.png"
-template_icon = tray_dir / "icon-template.png"
 windows_icon = tray_dir / "icon.ico"
 if not about_icon.is_file() or "go:embed assets/about.png" not in tray_main.read_text():
     fail("tray app is missing its embedded About window icon")
-if not tray_icon.is_file() or not template_icon.is_file():
-    fail("tray app is missing platform-specific PNG icons")
+if not tray_icon.is_file():
+    fail("tray app is missing its embedded PNG icon")
 if not windows_icon.is_file() or windows_icon.read_bytes()[2:4] != b"\x01\x00":
     fail("tray app is missing a valid Windows ICO icon")
 tray_text = tray_main.read_text()
-for menu_item in ("Менеджер обновлений", "О программе", "Выход"):
+for menu_item in ("Update Manager", "About Project", "Logs", "Exit", "О проекте", "Логи", "Выход"):
     if menu_item not in tray_text:
         fail(f"tray menu is missing {menu_item}")
 for removed_menu_item in ("Проверить обновления", "Указать папку расширения"):
@@ -416,14 +456,14 @@ if 'flags.String("extension-dir"' not in updater_ui_source or "is ignored" not i
 if 'components["extension"] = extension_version' not in workflow or \
         'extension_version = json.loads(Path("extension/manifest.json").read_text())["version"]' not in workflow:
     fail("release manifest must include the extension version from extension/manifest.json")
-if "vless-eevee.extension.zip" not in workflow:
+if "kitsuray.extension.zip" not in workflow:
     fail("CI must continue producing the Chrome Web Store upload ZIP")
 test_release_script = ROOT / "helper/updater/scripts/make-test-release.sh"
 if not test_release_script.is_file():
     fail("updater test-release script is missing")
 with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
     temp = pathlib.Path(temp_dir)
-    portable = temp / "vless-eevee.linux.amd64.portable.tar.gz"
+    portable = temp / "kitsuray.linux.amd64.portable.tar.gz"
     payloads = {
         "helper": b"helper",
         "components.json": json.dumps({
@@ -475,9 +515,9 @@ with tempfile.TemporaryDirectory(prefix="vless-test-release-") as temp_dir:
     if corrupt_name != portable.name or \
             corrupt_checksum == hashlib.sha256((corrupt_output / corrupt_name).read_bytes()).hexdigest():
         fail("--corrupt-hash must deliberately generate an invalid portable checksum")
-if "менеджер обновлений" not in readme.lower() or "выход" not in readme.lower():
+if "update manager" not in readme.lower() or "exit" not in readme.lower():
     fail("README must document the tray menu and update manager")
-if "vless-eevee-updater ui --dir" not in readme:
+if "kitsuray-updater ui --dir" not in readme:
     fail("README must document the updater UI debug command")
 
 print("Packaging integration checks passed")

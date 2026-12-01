@@ -19,6 +19,25 @@ remove_legacy_extension_policy() {
         /etc/brave/policies/managed/@LEGACY_EXTENSION_ID@.json
 }
 
+stop_legacy_processes() {
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -f '(^|/)vless-eevee/(helper|tray|vless-eevee-updater|xray|sing-box|mihomo)([[:space:]]|$)' >/dev/null 2>&1 || true
+    fi
+}
+
+remove_legacy_installation() {
+    systemctl disable --now vless-eevee-worker.service >/dev/null 2>&1 || true
+    rm -f \
+        /etc/systemd/system/vless-eevee-worker.service \
+        /lib/systemd/system/vless-eevee-worker.service \
+        /usr/lib/systemd/system/vless-eevee-worker.service \
+        /etc/xdg/autostart/vless-eevee-tray.desktop \
+        /usr/share/applications/vless-eevee.desktop \
+        /usr/share/pixmaps/vless-eevee.png
+    rm -rf /opt/vless-eevee
+    systemctl daemon-reload
+}
+
 register_brave_host() {
     uid="$1"
     entry="$(getent passwd "$uid" || true)"
@@ -34,25 +53,34 @@ EOF
     manifest_tmp="$(mktemp)"
     cat > "$manifest_tmp" <<'EOF'
 {
-  "name": "com.vless.eevee.helper",
-  "description": "vless-eevee helper",
-  "path": "/opt/vless-eevee/helper",
+  "name": "@HOST_NAME@",
+  "description": "KitsuRay helper",
+  "path": "/opt/kitsuray/helper",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://@CURRENT_EXTENSION_ID@/", "chrome-extension://@LEGACY_EXTENSION_ID@/"]
 }
 EOF
-    install -o "$uid" -g "$gid" -m 644 "$manifest_tmp" "$host_dir/com.vless.eevee.helper.json"
+    for host_name in com.kitsuray.helper com.vless.eevee.helper; do
+        sed "s/@HOST_NAME@/$host_name/g" "$manifest_tmp" > "$manifest_tmp.rendered"
+        install -o "$uid" -g "$gid" -m 644 "$manifest_tmp.rendered" "$host_dir/$host_name.json"
+    done
+    rm -f "$manifest_tmp.rendered"
     rm -f "$manifest_tmp"
 }
 
 if [ "$1" = configure ]; then
-    install -d -m 755 /var/lib/vless-eevee
-    rm -f /var/lib/vless-eevee/vless-eevee.crx /var/lib/vless-eevee/extension-version.txt
+    stop_legacy_processes
+    remove_legacy_installation
+    if [ -d /var/lib/vless-eevee ] && [ ! -e /var/lib/kitsuray ]; then
+        mv /var/lib/vless-eevee /var/lib/kitsuray
+    fi
+    install -d -m 755 /var/lib/kitsuray
+    rm -f /var/lib/kitsuray/vless-eevee.crx /var/lib/kitsuray/extension-version.txt
     remove_legacy_extension_policy
 
     systemctl daemon-reload
-    systemctl enable vless-eevee-worker.service
-    systemctl restart vless-eevee-worker.service
+    systemctl enable kitsuray-worker.service
+    systemctl restart kitsuray-worker.service
 
     install_uid="${PKEXEC_UID:-}"
     if [ -z "$install_uid" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then

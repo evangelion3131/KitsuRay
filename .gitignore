@@ -1,5 +1,5 @@
 # ============================================================
-# vless-eevee — .gitignore
+# KitsuRay — .gitignore
 # Бинарники и рантайм-файлы в git не храним.
 # Releases (helper/xray/geo) или генерируются на лету (конфиги).
 # ============================================================
@@ -33,6 +33,12 @@ sub.json
 dist/
 backup-*/
 scratchpad/
+site/PROMPT.md
+site/node_modules/
+site/dist/
+site/.astro/
+site/public/demo/
+site/src/assets/vless-icon.png
 
 # ключ подписи расширения
 *.pem

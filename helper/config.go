@@ -239,7 +239,7 @@ func selectConfigOutbound(root map[string]any, selected *serverMetadata) error {
 
 	selectedTag, _ := outbound["tag"].(string)
 	if selectedTag == "" {
-		selectedTag = "vless-eevee-selected"
+		selectedTag = "KitsuRay-selected"
 		outbound["tag"] = selectedTag
 	}
 

@@ -44,7 +44,7 @@ def fetch_json(url):
         url,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "vless-eevee-packager",
+            "User-Agent": "KitsuRay-packager",
         },
     )
     with open_url(request, timeout=30) as response:
@@ -76,7 +76,7 @@ def select_asset(core, release, platform, architecture):
 def download_asset(asset):
     request = urllib.request.Request(
         asset["browser_download_url"],
-        headers={"User-Agent": "vless-eevee-packager"},
+        headers={"User-Agent": "KitsuRay-packager"},
     )
     with open_url(request, timeout=120) as response:
         data = response.read()
