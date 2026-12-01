@@ -83,18 +83,16 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 		return result, exitInstall, err
 	}
 	if options.DataDirectory == "" {
-		configDir, err := os.UserConfigDir()
+		options.DataDirectory, err = defaultAppConfigDir()
 		if err != nil {
 			return result, exitPermission, err
 		}
-		options.DataDirectory = filepath.Join(configDir, "vless-eevee")
 	}
 	if options.ConfigDirectory == "" {
-		configDir, err := os.UserConfigDir()
+		options.ConfigDirectory, err = defaultAppConfigDir()
 		if err != nil {
 			return result, exitPermission, err
 		}
-		options.ConfigDirectory = filepath.Join(configDir, "vless-eevee")
 	}
 	if options.GOOS == "" {
 		options.GOOS = runtime.GOOS
@@ -190,6 +188,13 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 		}
 		return result, exitNoUpdate, nil
 	}
+	if release.Archive.Name == "" {
+		archiveName, err := portableArchiveName(options.GOOS, options.GOARCH)
+		if err != nil {
+			return result, exitInstall, err
+		}
+		return result, exitNetwork, fmt.Errorf("release has no %s", archiveName)
+	}
 	if options.Progress != nil {
 		options.Progress("Downloading and verifying portable release")
 	}
@@ -203,7 +208,7 @@ func runOperation(ctx context.Context, options operationOptions) (UpdateResult, 
 	if err := os.MkdirAll(options.ConfigDirectory, 0700); err != nil {
 		return result, exitPermission, fmt.Errorf("create updater configuration directory: %w", err)
 	}
-	archiveDir, err := os.MkdirTemp(options.ConfigDirectory, ".vless-eevee-release-*")
+	archiveDir, err := os.MkdirTemp(options.ConfigDirectory, ".KitsuRay-release-*")
 	if err != nil {
 		return result, classifyFilesystemError(err), fmt.Errorf("create release staging directory: %w", err)
 	}
@@ -544,7 +549,7 @@ func applyUnpackedExtension(sourceDir, targetDir string) error {
 	if err := os.MkdirAll(parent, 0755); err != nil {
 		return err
 	}
-	staging, err := os.MkdirTemp(parent, ".vless-eevee-extension-*")
+	staging, err := os.MkdirTemp(parent, ".KitsuRay-extension-*")
 	if err != nil {
 		return err
 	}
@@ -561,7 +566,7 @@ func applyUnpackedExtension(sourceDir, targetDir string) error {
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 			return fmt.Errorf("целевой путь распакованного расширения некорректен")
 		}
-		backup, err = os.MkdirTemp(parent, ".vless-eevee-extension-backup-*")
+		backup, err = os.MkdirTemp(parent, ".KitsuRay-extension-backup-*")
 		if err != nil {
 			return err
 		}
@@ -823,7 +828,7 @@ func applyFilesFromArchive(directory, archiveDir string, files []string) (*fileT
 }
 
 func stageJSON(directory, name string, value any) (string, error) {
-	stagedRoot, err := os.MkdirTemp(filepath.Dir(directory), ".vless-eevee-metadata-*")
+	stagedRoot, err := os.MkdirTemp(filepath.Dir(directory), ".KitsuRay-metadata-*")
 	if err != nil {
 		return "", err
 	}

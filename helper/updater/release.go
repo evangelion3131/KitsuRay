@@ -104,16 +104,15 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, goos, goarch, 
 		return result, err
 	}
 	archive, ok := findAsset(latest, archiveName)
-	if !ok {
-		return result, fmt.Errorf("release has no %s", archiveName)
-	}
-	if _, ok := checksums[archiveName]; !ok {
-		return result, fmt.Errorf("checksums.txt has no entry for %s", archiveName)
+	if ok {
+		if _, ok := checksums[archiveName]; !ok {
+			return result, fmt.Errorf("checksums.txt has no entry for %s", archiveName)
+		}
+		result.Archive = archive
 	}
 	result.Release = latest
 	result.Manifest = manifest
 	result.Checksums = checksums
-	result.Archive = archive
 	return result, nil
 }
 
@@ -159,13 +158,12 @@ func fetchReleaseFromSource(ctx context.Context, client *http.Client, goos, goar
 	if err != nil {
 		return result, err
 	}
-	if _, ok := checksums[archiveName]; !ok {
-		return result, fmt.Errorf("checksums.txt has no entry for %s", archiveName)
+	if _, ok := checksums[archiveName]; ok {
+		result.Archive = releaseItem{Name: archiveName, BrowserDownloadURL: sourceAssetURL(base, archiveName)}
 	}
 	result.Release = githubRelease{TagName: manifestVersion}
 	result.Manifest = manifest
 	result.Checksums = checksums
-	result.Archive = releaseItem{Name: archiveName, BrowserDownloadURL: sourceAssetURL(base, archiveName)}
 	return result, nil
 }
 
@@ -241,7 +239,7 @@ func getBytesWithRedirectPolicy(ctx context.Context, client *http.Client, addres
 			return nil, err
 		}
 		request.Header.Set("Accept", "application/vnd.github+json")
-		request.Header.Set("User-Agent", "vless-eevee-updater")
+		request.Header.Set("User-Agent", "kitsuray-updater")
 		response, err := requestClient.Do(request)
 		if err == nil {
 			if response.StatusCode == http.StatusOK {
@@ -296,13 +294,13 @@ func findAsset(release githubRelease, name string) (releaseItem, bool) {
 func portableArchiveName(goos, goarch string) (string, error) {
 	switch {
 	case goos == "windows" && goarch == "amd64":
-		return "vless-eevee.windows.x64.portable.zip", nil
+		return "kitsuray.windows.x64.portable.zip", nil
 	case goos == "linux" && (goarch == "amd64" || goarch == "arm64"):
-		return "vless-eevee.linux." + goarch + ".portable.tar.gz", nil
+		return "kitsuray.linux." + goarch + ".portable.tar.gz", nil
 	case goos == "darwin" && goarch == "amd64":
-		return "vless-eevee.macos.x64.portable.tar.gz", nil
+		return "kitsuray.macos.x64.portable.tar.gz", nil
 	case goos == "darwin" && goarch == "arm64":
-		return "vless-eevee.macos.arm64.portable.tar.gz", nil
+		return "kitsuray.macos.arm64.portable.tar.gz", nil
 	default:
 		return "", fmt.Errorf("unsupported platform %s/%s", goos, goarch)
 	}

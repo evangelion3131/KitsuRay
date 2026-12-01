@@ -43,11 +43,11 @@ output_directory=${arguments[2]}
 archive_input=$(cd "$(dirname "$archive_input")" && pwd)/$(basename "$archive_input")
 archive_name=$(basename "$archive_input")
 case "$archive_name" in
-  vless-eevee.linux.amd64.portable.tar.gz|\
-  vless-eevee.linux.arm64.portable.tar.gz|\
-  vless-eevee.macos.x64.portable.tar.gz|\
-  vless-eevee.macos.arm64.portable.tar.gz|\
-  vless-eevee.windows.x64.portable.zip) ;;
+  kitsuray.linux.amd64.portable.tar.gz|\
+  kitsuray.linux.arm64.portable.tar.gz|\
+  kitsuray.macos.x64.portable.tar.gz|\
+  kitsuray.macos.arm64.portable.tar.gz|\
+  kitsuray.windows.x64.portable.zip) ;;
   *)
     echo "Unrecognized portable archive name: $archive_name" >&2
     exit 2

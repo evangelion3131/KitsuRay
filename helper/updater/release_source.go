@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const releaseSourceEnvironment = "VLESS_EEVEE_RELEASE_URL"
+const releaseSourceEnvironment = "KITSURAY_RELEASE_URL"
 
 func resolveReleaseSource(flagValue, environmentValue string) (string, error) {
 	source := strings.TrimSpace(flagValue)
@@ -22,7 +22,11 @@ func resolveReleaseSource(flagValue, environmentValue string) (string, error) {
 }
 
 func releaseSourceFromEnvironment(flagValue string) (string, error) {
-	return resolveReleaseSource(flagValue, os.Getenv(releaseSourceEnvironment))
+	environmentValue := os.Getenv(releaseSourceEnvironment)
+	if strings.TrimSpace(environmentValue) == "" {
+		environmentValue = os.Getenv("VLESS_EEVEE_RELEASE_URL")
+	}
+	return resolveReleaseSource(flagValue, environmentValue)
 }
 
 func validateReleaseSource(value string) (string, error) {

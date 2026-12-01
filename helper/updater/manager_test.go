@@ -16,6 +16,33 @@ type testWorkerController struct {
 	startCalls int
 }
 
+func TestLoadUpdaterConfigMigratesLegacyDirectory(t *testing.T) {
+	configRoot := t.TempDir()
+	configEnv := "XDG_CONFIG_HOME"
+	if runtime.GOOS == "windows" {
+		configEnv = "APPDATA"
+	}
+	t.Setenv(configEnv, configRoot)
+	legacyDirectory := filepath.Join(configRoot, "vless-eevee")
+	if err := os.MkdirAll(legacyDirectory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDirectory, "updater.json"), []byte(`{"use_unpacked_extension":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	config, err := loadUpdaterConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.UseUnpackedExtension {
+		t.Fatal("legacy updater settings were not loaded")
+	}
+	if _, err := os.Stat(legacyDirectory); !os.IsNotExist(err) {
+		t.Fatalf("legacy updater directory still exists: %v", err)
+	}
+}
+
 func (controller *testWorkerController) Stop(context.Context, string, string) error {
 	return controller.stopErr
 }

@@ -27,7 +27,7 @@ func beginFileTransactionWithDeletes(root, stagedRoot string, paths, removals []
 		return nil, err
 	}
 	parent := filepath.Dir(root)
-	backupDir, err := os.MkdirTemp(parent, ".vless-eevee-backup-*")
+	backupDir, err := os.MkdirTemp(parent, ".KitsuRay-backup-*")
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (transaction *fileTransaction) replace(stagedRoot, relative string) error {
 	if err := os.Chmod(source, installedFileMode(relative)); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(destination), ".vless-eevee-install-*")
+	temp, err := os.CreateTemp(filepath.Dir(destination), ".KitsuRay-install-*")
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (transaction *fileTransaction) Commit() error {
 
 func stageFiles(sourceRoot, targetRoot string, paths []string) (string, error) {
 	parent := filepath.Dir(targetRoot)
-	stagedRoot, err := os.MkdirTemp(parent, ".vless-eevee-stage-*")
+	stagedRoot, err := os.MkdirTemp(parent, ".KitsuRay-stage-*")
 	if err != nil {
 		return "", err
 	}
@@ -308,7 +308,7 @@ func directoryWritable(directory string) error {
 	} else if !info.IsDir() {
 		return fmt.Errorf("%s is not a directory", directory)
 	}
-	file, err := os.CreateTemp(directory, ".vless-eevee-write-test-*")
+	file, err := os.CreateTemp(directory, ".KitsuRay-write-test-*")
 	if err != nil {
 		return err
 	}
@@ -347,7 +347,7 @@ func canReplaceUpdateFiles(directory string, relativePaths []string) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("target path %s is not a regular file", relative)
 		}
-		temp, err := os.CreateTemp(directory, ".vless-eevee-replace-test-*")
+		temp, err := os.CreateTemp(directory, ".KitsuRay-replace-test-*")
 		if err != nil {
 			return err
 		}

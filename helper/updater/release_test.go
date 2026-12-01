@@ -57,11 +57,11 @@ func TestPortableArchiveNames(t *testing.T) {
 	tests := []struct {
 		goos, goarch, want string
 	}{
-		{"linux", "amd64", "vless-eevee.linux.amd64.portable.tar.gz"},
-		{"linux", "arm64", "vless-eevee.linux.arm64.portable.tar.gz"},
-		{"windows", "amd64", "vless-eevee.windows.x64.portable.zip"},
-		{"darwin", "amd64", "vless-eevee.macos.x64.portable.tar.gz"},
-		{"darwin", "arm64", "vless-eevee.macos.arm64.portable.tar.gz"},
+		{"linux", "amd64", "kitsuray.linux.amd64.portable.tar.gz"},
+		{"linux", "arm64", "kitsuray.linux.arm64.portable.tar.gz"},
+		{"windows", "amd64", "kitsuray.windows.x64.portable.zip"},
+		{"darwin", "amd64", "kitsuray.macos.x64.portable.tar.gz"},
+		{"darwin", "arm64", "kitsuray.macos.arm64.portable.tar.gz"},
 	}
 	for _, test := range tests {
 		got, err := portableArchiveName(test.goos, test.goarch)
@@ -73,7 +73,7 @@ func TestPortableArchiveNames(t *testing.T) {
 
 func TestValidateReleaseSource(t *testing.T) {
 	for _, source := range []string{
-		"https://releases.example.test/vless-eevee",
+		"https://releases.example.test/kitsuray",
 		"http://127.0.0.1:8080/releases",
 		"http://localhost:8080/releases",
 		"http://[::1]:8080/releases",
@@ -110,6 +110,19 @@ func TestReleaseSourceFlagOverridesEnvironment(t *testing.T) {
 	}
 	if source != "http://localhost:8000/env" {
 		t.Fatalf("environment release source = %q", source)
+	}
+}
+
+func TestReleaseSourceLegacyEnvironmentFallback(t *testing.T) {
+	t.Setenv(releaseSourceEnvironment, "")
+	t.Setenv("VLESS_EEVEE_RELEASE_URL", "https://legacy.example.test/releases")
+
+	source, err := releaseSourceFromEnvironment("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source != "https://legacy.example.test/releases" {
+		t.Fatalf("legacy environment release source = %q", source)
 	}
 }
 
@@ -161,6 +174,79 @@ func TestFetchReleaseFromLocalSource(t *testing.T) {
 	}
 	if release.Archive.Name != archiveName || release.Archive.BrowserDownloadURL != server.URL+"/"+archiveName {
 		t.Fatalf("archive = %+v", release.Archive)
+	}
+}
+
+func TestCheckAndApplyWithoutPortableArchive(t *testing.T) {
+	files, archiveName := testReleaseFiles(t, false)
+	delete(files, archiveName)
+	checksumLines := strings.Split(string(files["checksums.txt"]), "\n")
+	filteredChecksums := make([]string, 0, len(checksumLines))
+	for _, line := range checksumLines {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == archiveName {
+			continue
+		}
+		filteredChecksums = append(filteredChecksums, line)
+	}
+	files["checksums.txt"] = []byte(strings.Join(filteredChecksums, "\n"))
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		data, ok := files[strings.TrimPrefix(request.URL.Path, "/")]
+		if !ok {
+			http.NotFound(writer, request)
+			return
+		}
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+
+	var manifest ReleaseManifest
+	if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := json.Marshal(manifest.Components)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(checkDirectory, "components.json"), metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, code, err := runOperation(context.Background(), operationOptions{
+		Directory:       checkDirectory,
+		DataDirectory:   t.TempDir(),
+		ConfigDirectory: t.TempDir(),
+		ReleaseURL:      server.URL,
+		Mode:            "check",
+		GOOS:            "darwin",
+		GOARCH:          "amd64",
+	})
+	if err != nil || code != exitNoUpdate {
+		t.Fatalf("check result = %+v, code %d, error %v; want no update without an archive", result, code, err)
+	}
+
+	olderComponents := manifest.Components
+	olderComponents.Helper = "1.0.0"
+	olderMetadata, err := json.Marshal(olderComponents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(applyDirectory, "components.json"), olderMetadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, code, err = runOperation(context.Background(), operationOptions{
+		Directory:       applyDirectory,
+		DataDirectory:   t.TempDir(),
+		ConfigDirectory: t.TempDir(),
+		ReleaseURL:      server.URL,
+		Mode:            "apply",
+		GOOS:            "darwin",
+		GOARCH:          "amd64",
+	})
+	wantArchive := "kitsuray.macos.x64.portable.tar.gz"
+	if code != exitNetwork || err == nil || !strings.Contains(err.Error(), wantArchive) {
+		t.Fatalf("apply result = %+v, code %d, error %v; want missing %s error", result, code, err, wantArchive)
 	}
 }
 

@@ -32,7 +32,7 @@ func TestWindowsArgumentLine(t *testing.T) {
 		want     string
 	}{
 		{"--apply-update", "--apply-update"},
-		{`C:\Program Files\vless-eevee`, `"C:\Program Files\vless-eevee"`},
+		{`C:\Program Files\KitsuRay`, `"C:\Program Files\KitsuRay"`},
 		{`C:\path with space\`, `"C:\path with space\\"`},
 		{`a"b`, `"a\"b"`},
 		{"", `""`},
@@ -45,11 +45,11 @@ func TestWindowsArgumentLine(t *testing.T) {
 }
 
 func TestElevatedTargetWhitelist(t *testing.T) {
-	target := "/tmp/vless-eevee-outside"
+	target := "/tmp/KitsuRay-outside"
 	if err := validateElevatedTarget("linux", target); err == nil {
 		t.Fatal("arbitrary target accepted")
 	}
-	for _, target := range []string{"/opt/vless-eevee", "/usr/lib/vless-eevee"} {
+	for _, target := range []string{"/opt/kitsuray", "/usr/lib/kitsuray"} {
 		if _, err := os.Stat(target); os.IsNotExist(err) {
 			continue
 		}

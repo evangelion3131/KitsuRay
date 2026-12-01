@@ -35,10 +35,10 @@ func (controller platformWorkerController) Stop(ctx context.Context, directory, 
 	helper := filepath.Join(directory, executableName("helper", controller.goos))
 	switch controller.goos {
 	case "linux":
-		if exists("/lib/systemd/system/vless-eevee-worker.service",
-			"/usr/lib/systemd/system/vless-eevee-worker.service",
-			"/etc/systemd/system/vless-eevee-worker.service") {
-			if err := runSystemCommand(ctx, "systemctl", "stop", "vless-eevee-worker.service"); err != nil {
+		if exists("/lib/systemd/system/kitsuray-worker.service",
+			"/usr/lib/systemd/system/kitsuray-worker.service",
+			"/etc/systemd/system/kitsuray-worker.service") {
+			if err := runSystemCommand(ctx, "systemctl", "stop", "kitsuray-worker.service"); err != nil {
 				return err
 			}
 			if err := waitForWorker(ctx, false); err == nil {
@@ -47,13 +47,13 @@ func (controller platformWorkerController) Stop(ctx context.Context, directory, 
 			return runHelperControl(ctx, filepath.Join(directory, executableName("helper", controller.goos)), dataDir, "-stop")
 		}
 	case "darwin":
-		if _, err := os.Stat("/Library/LaunchDaemons/com.vless.eevee.worker.plist"); err == nil {
+		if _, err := os.Stat("/Library/LaunchDaemons/com.kitsuray.worker.plist"); err == nil {
 			loaded, err := macWorkerLoaded(ctx)
 			if err != nil {
 				return err
 			}
 			if loaded {
-				if err := runSystemCommand(ctx, "launchctl", "bootout", "system/com.vless.eevee.worker"); err != nil {
+				if err := runSystemCommand(ctx, "launchctl", "bootout", "system/com.kitsuray.worker"); err != nil {
 					return err
 				}
 				return waitForWorker(ctx, false)
@@ -66,16 +66,16 @@ func (controller platformWorkerController) Stop(ctx context.Context, directory, 
 func (controller platformWorkerController) Start(ctx context.Context, directory, dataDir string) error {
 	switch controller.goos {
 	case "linux":
-		if exists("/lib/systemd/system/vless-eevee-worker.service",
-			"/usr/lib/systemd/system/vless-eevee-worker.service",
-			"/etc/systemd/system/vless-eevee-worker.service") {
-			if err := runSystemCommand(ctx, "systemctl", "start", "vless-eevee-worker.service"); err != nil {
+		if exists("/lib/systemd/system/kitsuray-worker.service",
+			"/usr/lib/systemd/system/kitsuray-worker.service",
+			"/etc/systemd/system/kitsuray-worker.service") {
+			if err := runSystemCommand(ctx, "systemctl", "start", "kitsuray-worker.service"); err != nil {
 				return err
 			}
 			return waitForWorker(ctx, true)
 		}
 	case "darwin":
-		if _, err := os.Stat("/Library/LaunchDaemons/com.vless.eevee.worker.plist"); err == nil {
+		if _, err := os.Stat("/Library/LaunchDaemons/com.kitsuray.worker.plist"); err == nil {
 			loaded, err := macWorkerLoaded(ctx)
 			if err != nil {
 				return err
@@ -83,7 +83,7 @@ func (controller platformWorkerController) Start(ctx context.Context, directory,
 			if loaded {
 				return waitForWorker(ctx, true)
 			}
-			if err := runSystemCommand(ctx, "launchctl", "bootstrap", "system", "/Library/LaunchDaemons/com.vless.eevee.worker.plist"); err != nil {
+			if err := runSystemCommand(ctx, "launchctl", "bootstrap", "system", "/Library/LaunchDaemons/com.kitsuray.worker.plist"); err != nil {
 				return err
 			}
 			return waitForWorker(ctx, true)
@@ -96,7 +96,7 @@ func (controller platformWorkerController) Start(ctx context.Context, directory,
 func macWorkerLoaded(ctx context.Context) (bool, error) {
 	commandCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(commandCtx, "launchctl", "print", "system/com.vless.eevee.worker").CombinedOutput()
+	output, err := exec.CommandContext(commandCtx, "launchctl", "print", "system/com.kitsuray.worker").CombinedOutput()
 	if err == nil {
 		return true, nil
 	}

@@ -90,7 +90,7 @@ func createElevationManifest(stagingDir string, files []string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	manifestPath := filepath.Join(stagingDir, ".vless-eevee-elevation-manifest.json")
+	manifestPath := filepath.Join(stagingDir, ".KitsuRay-elevation-manifest.json")
 	if err := os.WriteFile(manifestPath, manifestData, 0600); err != nil {
 		return "", err
 	}
@@ -102,7 +102,7 @@ func verifyElevationManifest(stagingDir, manifestHash string) ([]string, error) 
 	if len(manifestHash) != 64 {
 		return nil, fmt.Errorf("некорректный hash манифеста привилегированного шага")
 	}
-	manifestPath := filepath.Join(stagingDir, ".vless-eevee-elevation-manifest.json")
+	manifestPath := filepath.Join(stagingDir, ".KitsuRay-elevation-manifest.json")
 	resolvedManifest, err := filepath.EvalSymlinks(manifestPath)
 	if err != nil {
 		return nil, err
@@ -189,17 +189,17 @@ func validateElevatedTarget(goos, target string) error {
 func knownInstallDirectories(goos string) []string {
 	switch goos {
 	case "linux":
-		return []string{"/opt/vless-eevee", "/usr/lib/vless-eevee"}
+		return []string{"/opt/kitsuray", "/usr/lib/kitsuray"}
 	case "darwin":
 		return []string{
-			"/Library/Application Support/vless-eevee",
-			filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "vless-eevee"),
+			"/Library/Application Support/kitsuray",
+			filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "KitsuRay"),
 		}
 	case "windows":
 		directories := []string{}
 		for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
 			if base := os.Getenv(env); base != "" {
-				directories = append(directories, filepath.Join(base, "vless-eevee"))
+				directories = append(directories, filepath.Join(base, "KitsuRay"))
 			}
 		}
 		return directories

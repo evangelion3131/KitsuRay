@@ -41,6 +41,27 @@ type UpdateResult struct {
 	Error           string                     `json:"error,omitempty"`
 }
 
+func defaultAppConfigDir() (string, error) {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user config directory: %w", err)
+	}
+	directory := filepath.Join(configDir, "kitsuray")
+	legacyDirectory := filepath.Join(configDir, "vless-eevee")
+	if _, err := os.Stat(directory); os.IsNotExist(err) {
+		if _, legacyErr := os.Stat(legacyDirectory); legacyErr == nil {
+			if err := os.Rename(legacyDirectory, directory); err != nil {
+				return "", fmt.Errorf("migrate updater config directory: %w", err)
+			}
+		} else if !os.IsNotExist(legacyErr) {
+			return "", fmt.Errorf("inspect legacy updater config directory: %w", legacyErr)
+		}
+	} else if err != nil {
+		return "", fmt.Errorf("inspect updater config directory: %w", err)
+	}
+	return directory, nil
+}
+
 func readComponents(directory string) (ComponentVersions, bool, error) {
 	data, err := os.ReadFile(filepath.Join(directory, "components.json"))
 	if err != nil {
@@ -87,11 +108,11 @@ func writeJSONAtomic(directory, name string, value any) error {
 func loadUpdaterConfig(dataDir string) (UpdaterConfig, error) {
 	var config UpdaterConfig
 	if dataDir == "" {
-		configDir, err := os.UserConfigDir()
+		var err error
+		dataDir, err = defaultAppConfigDir()
 		if err != nil {
-			return config, fmt.Errorf("resolve user config directory: %w", err)
+			return config, err
 		}
-		dataDir = filepath.Join(configDir, "vless-eevee")
 	}
 	data, err := os.ReadFile(filepath.Join(dataDir, "updater.json"))
 	if err != nil {
@@ -108,11 +129,11 @@ func loadUpdaterConfig(dataDir string) (UpdaterConfig, error) {
 
 func saveUpdaterConfig(dataDir string, config UpdaterConfig) error {
 	if dataDir == "" {
-		configDir, err := os.UserConfigDir()
+		var err error
+		dataDir, err = defaultAppConfigDir()
 		if err != nil {
-			return fmt.Errorf("resolve user config directory: %w", err)
+			return err
 		}
-		dataDir = filepath.Join(configDir, "vless-eevee")
 	}
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return err
