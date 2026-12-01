@@ -106,6 +106,47 @@ The Linux build script also creates a portable archive and writes `dist/componen
 
 For browser-extension-only changes, load `extension/` as an unpacked MV3 extension in Chrome/Chromium. Native-Messaging and proxy behavior require the installed helper or a compatible local helper setup.
 
+## Release preparation and publishing
+
+Only prepare or publish a release when the user asks. If they request a release but do not specify a version, ask which exact `MAJOR.MINOR.PATCH` version to use; do not infer a patch/minor/major bump. Check `extension/manifest.json` and existing tags/releases, then keep the selected version aligned in:
+
+- `extension/manifest.json` (`version` is the extension and helper release-version source);
+- `helper/install/KitsuRay.iss` (`AppVersion` is maintained separately);
+- the Git tag `vX.Y.Z`, which must equal the helper component version `X.Y.Z`.
+
+Before tagging, update the release-note text in `.github/workflows/build-installers.yml` to describe the actual highlights and improvements in this release. Remove stale bullets, preserve the installation guidance, and do not invent changes. Run relevant tests/build checks, review the final diff, and commit source changes in logical groups; keep generated packages in ignored `dist/`.
+
+The workflow `.github/workflows/build-installers.yml` is triggered by pushing a `v*` tag. It builds Linux amd64/arm64 and Windows x64, creates the GitHub release, and uploads its standard assets and `checksums.txt`. It does not build macOS. Check that the tag/release does not already exist before publishing; for a new release, push the committed branch and then the matching tag:
+
+```bash
+git push origin main
+git tag -a "v${VERSION}" -m "KitsuRay v${VERSION}"
+git push origin "v${VERSION}"
+```
+
+Wait for the Actions run to complete successfully and confirm the release assets with `gh release view "v${VERSION}"`. Do not assume macOS artifacts are included just because the release exists.
+
+Build the four macOS release artifacts using the local Mac builder script:
+
+```bash
+bash /home/evie/mac_share/build-mac-from-linux.sh
+```
+
+The script transfers `helper/` and `extension/` to the Mac build host and places the outputs in `/home/evie/mac_share/`. The four release artifacts are:
+
+```text
+kitsuray.v<VERSION>.macos.x64.pkg
+kitsuray.v<VERSION>.macos.arm64.pkg
+kitsuray.macos.x64.portable.tar.gz
+kitsuray.macos.arm64.portable.tar.gz
+```
+
+The script also creates component metadata and its own extension archive; do not confuse that archive with the Chrome Web Store package. Check both `components-macos-*.json` files against the release `manifest.json` before attaching the packages.
+
+Create a separate Chrome Web Store ZIP at `dist/kitsuray.extension.chrome_web_store.zip`. Put the contents of `extension/` at the ZIP root, copy `extension/manifest.json` into the archive after removing only its top-level `key` property, and leave the source manifest unchanged. Validate that the archived manifest is version `X.Y.Z`, has no `key`, and is at the ZIP root. The workflow's `kitsuray.extension.zip` is a different asset for manual installation and intentionally retains the key; never replace it with the Chrome Web Store ZIP.
+
+After Actions succeeds, upload the four macOS artifacts and the Chrome Web Store ZIP to the same GitHub release. Update `checksums.txt` as well: start from the current published file, append SHA-256 entries for every newly uploaded artifact using each asset's basename, then upload the updated checksum file with `gh release upload ... --clobber`. Verify that the release lists all five added assets and that the published checksums match the local file. Keep the local build outputs and release ZIP under `dist/` or `/home/evie/mac_share/`; do not commit generated binaries or archives.
+
 ## Repository conventions
 
 - Preserve the Chrome/MV3 constraint: direct extension fetches are intentionally limited. Subscription downloads go through `background.js -> callHelper("fetchSub") -> helper HTTP fetch`; only the IP-check flow should use direct `fetch()`.
