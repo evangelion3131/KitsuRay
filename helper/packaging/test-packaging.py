@@ -253,7 +253,7 @@ if "@CURRENT_EXTENSION_ID@" not in prerm or "@LEGACY_EXTENSION_ID@" not in prerm
 
 wix = ROOT / "helper/packaging/windows/KitsuRay.wxs"
 try:
-    ET.parse(wix)
+    wix_root = ET.parse(wix).getroot()
 except Exception as exc:
     fail(f"WiX XML is invalid: {exc}")
 wix_text = wix.read_text()
@@ -262,6 +262,15 @@ for required in ("tray.exe", "sing-box.exe", "mihomo.exe", "StartWorker", "StopW
         fail(f"WiX package is missing {required}")
 if 'ComponentRef Id="LegacyNativeMessagingRegistration"' not in wix_text:
     fail("WiX package is missing the legacy Native Messaging registration component")
+removed_registry_values = {
+    (element.attrib.get("Root"), element.attrib.get("Name"))
+    for element in wix_root.iter()
+    if element.tag.rsplit("}", 1)[-1] == "RemoveRegistryValue"
+}
+for legacy_startup_value in ("vless-eevee-worker", "vless-eevee-tray"):
+    for root in ("HKCU", "HKLM"):
+        if (root, legacy_startup_value) not in removed_registry_values:
+            fail(f"Windows MSI must remove the legacy {legacy_startup_value} startup entry from {root}")
 if "CleanupLegacyProcesses" not in wix_text or 'ExeCommand="-cleanup-legacy"' not in wix_text:
     fail("Windows MSI must stop old tray/helper processes during upgrade")
 if ".crx" in wix_text.lower():
@@ -309,7 +318,10 @@ windows_manual = (ROOT / "helper/install/install-windows.ps1").read_text()
 if "-cleanup-legacy" not in windows_manual or '"vless-eevee-tray"' not in windows_manual:
     fail("Windows manual installer must stop old processes and remove old tray startup")
 inno = (ROOT / "helper/install/KitsuRay.iss").read_text()
-if "-cleanup-legacy" not in inno or "vless-eevee-updater.exe" not in inno:
+if f'#define AppVersion "{manifest["version"]}"' not in inno:
+    fail("Inno Setup version must match the browser extension manifest")
+if "-cleanup-legacy" not in inno or "vless-eevee-updater.exe" not in inno or \
+        "'vless-eevee-worker'" not in inno:
     fail("Inno Setup installer must stop old processes and remove legacy executables")
 legacy_cleanup = (ROOT / "helper/legacy_cleanup_windows.go").read_text()
 if "TerminateProcess" not in legacy_cleanup or "isLegacyExecutablePath" not in legacy_cleanup:

@@ -14,7 +14,7 @@
 #include "extension-ids.issinc"
 
 #define AppName    "KitsuRay"
-#define AppVersion "0.4.0"
+#define AppVersion "2.2.3"
 #define HostName   "com.kitsuray.helper"
 #define LegacyHostName "com.vless.eevee.helper"
 
@@ -92,6 +92,10 @@ var
   ResultCode: Integer;
   LegacyDir: string;
 begin
+  RegDeleteValue(HKEY_CURRENT_USER,
+    'Software\Microsoft\Windows\CurrentVersion\Run', 'vless-eevee-tray');
+  RegDeleteValue(HKEY_CURRENT_USER,
+    'Software\Microsoft\Windows\CurrentVersion\Run', 'vless-eevee-worker');
   if not Exec(ExpandConstant('{app}\helper.exe'), '-cleanup-legacy', '',
       SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Не удалось запустить очистку старых процессов vless-eevee.');

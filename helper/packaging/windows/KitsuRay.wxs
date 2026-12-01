@@ -103,6 +103,22 @@
           Name="KitsuRay-tray"
           Value="&quot;[INSTALLFOLDER]tray.exe&quot; -data-dir &quot;%LOCALAPPDATA%\kitsuray&quot;" />
       </RegistryKey>
+      <RemoveRegistryValue
+        Root="HKLM"
+        Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+        Name="vless-eevee-worker" />
+      <RemoveRegistryValue
+        Root="HKLM"
+        Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+        Name="vless-eevee-tray" />
+      <RemoveRegistryValue
+        Root="HKCU"
+        Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+        Name="vless-eevee-worker" />
+      <RemoveRegistryValue
+        Root="HKCU"
+        Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+        Name="vless-eevee-tray" />
     </Component>
 
     <Component Id="LegacyNativeMessagingRegistration" Directory="INSTALLFOLDER" Guid="*">

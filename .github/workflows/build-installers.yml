@@ -177,6 +177,7 @@ jobs:
           - Added a tray menu item to open the proxy core logs folder.
           - Added browser extension metadata translations for English, Russian, Simplified Chinese, Turkish, Spanish, Brazilian Portuguese, Vietnamese, Indonesian, and German.
           - Added English and localized README guides with a language switcher.
+          - Fixed Windows upgrades leaving legacy vless-eevee startup entries that could launch the old tray and updater.
 
           ## Improvements
 
