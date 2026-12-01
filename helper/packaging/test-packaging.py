@@ -472,6 +472,8 @@ if 'components["extension"] = extension_version' not in workflow or \
     fail("release manifest must include the extension version from extension/manifest.json")
 if "kitsuray.extension.zip" not in workflow:
     fail("CI must continue producing the Chrome Web Store upload ZIP")
+if not manifest.get("key") or 'manifest.pop("key"' in workflow or "manifest.pop('key'" in workflow:
+    fail("release extension ZIP must preserve the stable extension key")
 test_release_script = ROOT / "helper/updater/scripts/make-test-release.sh"
 if not test_release_script.is_file():
     fail("updater test-release script is missing")

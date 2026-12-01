@@ -114,7 +114,6 @@ jobs:
                   relative = path.relative_to("extension").as_posix()
                   if relative == "manifest.json":
                       manifest = json.loads(path.read_text())
-                      manifest.pop("key", None)
                       archive.writestr(relative, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
                   else:
                       archive.write(path, relative)
