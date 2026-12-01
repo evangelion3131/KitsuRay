@@ -70,7 +70,7 @@ func TestCoreOutputFailureCategories(t *testing.T) {
 }
 
 func TestSanitizeSpeedReasonRemovesANSIEntitiesAndPrivateEndpoints(t *testing.T) {
-	input := "\x1b[31mFATAL\x1b[0m decode config at &quot;~/.config/vless-eevee/speed-123.json&quot;: " +
+	input := "\x1b[31mFATAL\x1b[0m decode config at &quot;~/.config/kitsuray/speed-123.json&quot;: " +
 		"unknown field \"seqKey\" on node.example:443"
 	got := sanitizeSpeedReason(input)
 	for _, forbidden := range []string{"\x1b", "&quot;", "~/.config", "speed-123.json", "node.example", "443"} {

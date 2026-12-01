@@ -35,7 +35,7 @@ const (
 	maxConcurrentCoreTests     = 8
 	speedTestHost              = "speed.cloudflare.com"
 	speedTestPath              = "/__down"
-	speedFallbackQueryKey      = "vless_eevee_retry"
+	speedFallbackQueryKey      = "KITSURAY_retry"
 	speedTestURLTemplate       = "https://%s" + speedTestPath + "?bytes=%d"
 	speedFallbackURLTemplate   = "https://%s" + speedTestPath + "?bytes=%d&" + speedFallbackQueryKey + "=%d"
 )
@@ -922,7 +922,7 @@ func speedRequestWithFallback(ctx context.Context, client *http.Client, endpoint
 	if err != nil {
 		return nil, newSpeedFailure("network_error", "не удалось сформировать запрос скорости", err)
 	}
-	req.Header.Set("User-Agent", "vless-eevee")
+	req.Header.Set("User-Agent", "KitsuRay")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("Cache-Control", "no-cache")
 	var tlsHandshakeComplete atomic.Bool

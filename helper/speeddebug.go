@@ -16,19 +16,13 @@ var speedDebug = struct {
 }{}
 
 func initSpeedDebugLogging() {
-	if os.Getenv("VLESS_EEVEE_DEBUG") != "1" {
+	if os.Getenv("KITSURAY_DEBUG") != "1" && os.Getenv("VLESS_EEVEE_DEBUG") != "1" {
 		return
 	}
 
-	configDir, err := os.UserConfigDir()
+	directory, err := appConfigDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "speed debug: locate config directory: %v\n", err)
-		setSpeedDebugLogger(log.New(os.Stderr, "speed-debug ", log.LstdFlags|log.Lmicroseconds), nil)
-		return
-	}
-	directory := filepath.Join(configDir, "vless-eevee")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		fmt.Fprintf(os.Stderr, "speed debug: create log directory %s: %v\n", directory, err)
 		setSpeedDebugLogger(log.New(os.Stderr, "speed-debug ", log.LstdFlags|log.Lmicroseconds), nil)
 		return
 	}

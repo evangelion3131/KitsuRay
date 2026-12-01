@@ -28,15 +28,15 @@ type realCoreProcess struct {
 }
 
 func TestRealCoreSpeedMeasurement(t *testing.T) {
-	coreDir := os.Getenv("VLESS_EEVEE_REAL_CORES")
+	coreDir := os.Getenv("KITSURAY_REAL_CORES")
 	if coreDir == "" {
-		t.Skip("set VLESS_EEVEE_REAL_CORES to run the real-core speed integration test")
+		t.Skip("set KITSURAY_REAL_CORES to run the real-core speed integration test")
 	}
 	coreDir, err := filepath.Abs(coreDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/__down" {
@@ -164,9 +164,9 @@ func TestRealCoreSpeedMeasurement(t *testing.T) {
 }
 
 func TestRealCoreXHTTPSpeedMeasurement(t *testing.T) {
-	coreDir := os.Getenv("VLESS_EEVEE_REAL_CORES")
+	coreDir := os.Getenv("KITSURAY_REAL_CORES")
 	if coreDir == "" {
-		t.Skip("set VLESS_EEVEE_REAL_CORES to run the real-core XHTTP integration test")
+		t.Skip("set KITSURAY_REAL_CORES to run the real-core XHTTP integration test")
 	}
 	coreDir, err := filepath.Abs(coreDir)
 	if err != nil {
@@ -179,7 +179,7 @@ func TestRealCoreXHTTPSpeedMeasurement(t *testing.T) {
 			t.Fatalf("required XHTTP core %s is unavailable: %v", filepath.Base(path), err)
 		}
 	}
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		size, err := strconv.ParseInt(request.URL.Query().Get("bytes"), 10, 64)

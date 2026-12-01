@@ -18,7 +18,7 @@ func TestSpeedDebugLoggingWritesUserConfigLog(t *testing.T) {
 	default:
 		t.Setenv("XDG_CONFIG_HOME", configRoot)
 	}
-	t.Setenv("VLESS_EEVEE_DEBUG", "1")
+	t.Setenv("KITSURAY_DEBUG", "1")
 
 	speedDebug.Lock()
 	previousLogger, previousFile := speedDebug.logger, speedDebug.file
@@ -40,7 +40,7 @@ func TestSpeedDebugLoggingWritesUserConfigLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(configDir, "vless-eevee", "helper-debug.log")
+	path := filepath.Join(configDir, appDirectoryName, "helper-debug.log")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

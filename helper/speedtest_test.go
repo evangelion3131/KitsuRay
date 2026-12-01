@@ -142,7 +142,7 @@ func TestSpeedMeasurementAcrossCoreAdapters(t *testing.T) {
 			http.Error(writer, "invalid speed request", http.StatusBadRequest)
 			return
 		}
-		if request.Header.Get("User-Agent") != "vless-eevee" || request.Header.Get("Accept-Encoding") != "identity" {
+		if request.Header.Get("User-Agent") != "KitsuRay" || request.Header.Get("Accept-Encoding") != "identity" {
 			http.Error(writer, "missing speed-test headers", http.StatusBadRequest)
 			return
 		}
@@ -183,7 +183,7 @@ func TestSpeedMeasurementAcrossCoreAdapters(t *testing.T) {
 	defer upstream.Close()
 
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	link := "vless://11111111-1111-4111-8111-111111111111@node.example:443?security=none&type=tcp#speed-test"
 	type result struct {
 		core     string
@@ -357,7 +357,7 @@ func TestSpeedMeasurementMaintainsConfiguredConcurrentStreams(t *testing.T) {
 	}))
 	defer upstream.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +417,7 @@ func TestOneSecondTimeoutAppliesPerNetworkAttempt(t *testing.T) {
 	}))
 	defer upstream.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -470,7 +470,7 @@ func TestSpeedWarmupAllowsSlowFirstHTTPResponse(t *testing.T) {
 	}))
 	defer upstream.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +522,7 @@ func TestSpeedWarmupAllowsSlowTLSHandshake(t *testing.T) {
 	upstream.StartTLS()
 	defer upstream.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -563,7 +563,7 @@ func TestSpeedCancellationStopsCore(t *testing.T) {
 	}))
 	defer upstream.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, upstream)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("sing-box")
 	if err != nil {
 		t.Fatal(err)
@@ -611,7 +611,7 @@ func TestSpeedMeasurementRejectsEmptyResponse(t *testing.T) {
 	}))
 	defer server.Close()
 	endpoint, targetAddress := testSpeedEndpoint(t, server)
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("xray")
 	if err != nil {
 		t.Fatal(err)
@@ -927,7 +927,7 @@ func TestPortCollisionRetriesOnDifferentPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VLESS_EEVEE_DATA_DIR", t.TempDir())
+	t.Setenv("KITSURAY_DATA_DIR", t.TempDir())
 	adapter, err := getCoreAdapter("xray")
 	if err != nil {
 		t.Fatal(err)
