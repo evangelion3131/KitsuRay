@@ -260,6 +260,8 @@ wix_text = wix.read_text()
 for required in ("tray.exe", "sing-box.exe", "mihomo.exe", "StartWorker", "StopWorker", "StartMenuShortcut", HOST_NAME):
     if required not in wix_text:
         fail(f"WiX package is missing {required}")
+if 'ComponentRef Id="LegacyNativeMessagingRegistration"' not in wix_text:
+    fail("WiX package is missing the legacy Native Messaging registration component")
 if "CleanupLegacyProcesses" not in wix_text or 'ExeCommand="-cleanup-legacy"' not in wix_text:
     fail("Windows MSI must stop old tray/helper processes during upgrade")
 if ".crx" in wix_text.lower():

@@ -41,6 +41,7 @@
     <Feature Id="Main" Title="KitsuRay" Level="1">
       <ComponentGroupRef Id="ApplicationFiles" />
       <ComponentRef Id="NativeMessagingRegistration" />
+      <ComponentRef Id="LegacyNativeMessagingRegistration" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Package>
@@ -90,12 +91,6 @@
           Type="string"
           Value="[INSTALLFOLDER]com.kitsuray.helper.json" />
       </RegistryKey>
-      <File Source="$(var.PayloadDir)\com.vless.eevee.helper.json" />
-      <RegistryKey Root="HKLM" Key="Software\Google\Chrome\NativeMessagingHosts\com.vless.eevee.helper">
-        <RegistryValue
-          Type="string"
-          Value="[INSTALLFOLDER]com.vless.eevee.helper.json" />
-      </RegistryKey>
       <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run">
         <RegistryValue
           Type="expandable"
@@ -107,6 +102,15 @@
           Type="expandable"
           Name="KitsuRay-tray"
           Value="&quot;[INSTALLFOLDER]tray.exe&quot; -data-dir &quot;%LOCALAPPDATA%\kitsuray&quot;" />
+      </RegistryKey>
+    </Component>
+
+    <Component Id="LegacyNativeMessagingRegistration" Directory="INSTALLFOLDER" Guid="*">
+      <File Source="$(var.PayloadDir)\com.vless.eevee.helper.json" KeyPath="yes" />
+      <RegistryKey Root="HKLM" Key="Software\Google\Chrome\NativeMessagingHosts\com.vless.eevee.helper">
+        <RegistryValue
+          Type="string"
+          Value="[INSTALLFOLDER]com.vless.eevee.helper.json" />
       </RegistryKey>
     </Component>
 
