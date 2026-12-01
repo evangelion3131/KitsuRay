@@ -66,12 +66,12 @@ disconnect explicitly or restart the browser.
 ## Open source
 
 KitsuRay is open source. You can review the full source code at:
-https://github.com/evangelion3131/vless-extension
+https://github.com/evangelion3131/KitsuRay
 
 ## Contact
 
 For questions about this policy, open an issue at:
-https://github.com/evangelion3131/vless-extension/issues
+https://github.com/evangelion3131/KitsuRay/issues
 
 ## Changes
 
