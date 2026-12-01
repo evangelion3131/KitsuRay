@@ -348,6 +348,80 @@ h1 { font-size: 16px; font-weight: 650; letter-spacing: 0.2px; }
   line-height: 1.6;
 }
 .empty strong { color: var(--text); font-weight: 600; }
+.referral-card {
+  width: 100%;
+  max-width: 380px;
+  min-width: 0;
+  margin: 24px auto 0;
+  padding: 16px;
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--accent-soft), var(--panel));
+  text-align: left;
+}
+.referral-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.empty .referral-brand { min-width: 0; color: var(--accent); font-size: 16px; font-weight: 750; overflow-wrap: anywhere; }
+.referral-disclosure {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.referral-copy { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.referral-benefits { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.referral-benefit-featured { flex: 0 0 100%; }
+.referral-benefit {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.referral-benefit-highlight {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.referral-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.referral-link {
+  min-width: 0;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast);
+}
+.referral-link:hover { border-color: var(--accent-dim); transform: translateY(-1px); }
+.referral-link:active { transform: translateY(0); }
+.referral-link.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.referral-link.primary:hover { background: var(--accent-hover); }
+@media (max-width: 500px) {
+  .referral-card { padding: 12px; }
+  .referral-actions { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---------- группа (подписка) ---------- */
 .group {

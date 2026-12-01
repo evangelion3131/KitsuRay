@@ -706,6 +706,47 @@ function emptyState() {
     document.createElement("br"),
     "Вставьте ссылку на подписку или ссылку на прокси в поле выше"
   );
+
+  const referral = h("article", "referral-card");
+  const referralHeading = h("div", "referral-heading");
+  referralHeading.append(
+    h("strong", "referral-brand", "Your.VPN"),
+    h("span", "referral-disclosure", "Реклама")
+  );
+  referral.append(
+    referralHeading,
+    h("p", "referral-copy", "Ещё нет подписки? Подберите подходящую на Your.VPN")
+  );
+
+  const benefits = [
+    { label: "7 дней бесплатно", highlight: true },
+    { label: "VLESS · Hysteria", highlight: false },
+    { label: "10+ локаций", highlight: false },
+    { label: "80+ серверов", highlight: false }
+  ];
+  const benefitList = h("div", "referral-benefits");
+  benefitList.append(...benefits.map(({ label, highlight }) => {
+    const chip = h("span", `referral-benefit${highlight ? " referral-benefit-highlight" : ""}`, label);
+    if (!highlight) return chip;
+    const row = h("div", "referral-benefit-featured");
+    row.append(chip);
+    return row;
+  }));
+  referral.append(benefitList);
+
+  const actions = h("div", "referral-actions");
+  for (const [label, href, style] of [
+    ["Открыть сайт", "https://app.helpnotes.org/auth/register?ref_code=1784767683", "primary"],
+    ["Telegram-бот", "https://t.me/OutlineVPNfreebot?start=1784767683", ""]
+  ]) {
+    const link = h("a", style ? `referral-link ${style}` : "referral-link", label);
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    actions.append(link);
+  }
+  referral.append(actions);
+  d.append(referral);
   return d;
 }
 
