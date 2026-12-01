@@ -1,0 +1,41 @@
+# Deprecated: the site now lives in evangelion3131/vless-eevee-landing.
+# Kept disabled until removal is explicitly approved.
+name: Deploy project site
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Build Astro site
+        uses: withastro/action@v3
+        with:
+          path: ./site
+          node-version: 24
+          package-manager: npm
+          build-cmd: npm run build
+          out-dir: dist
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

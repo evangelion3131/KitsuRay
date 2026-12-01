@@ -1,6 +1,6 @@
 # Proxy-cores
 
-vless-eevee поддерживает три core-ядра:
+KitsuRay поддерживает три core-ядра:
 
 - Xray;
 - sing-box;

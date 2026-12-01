@@ -1,18 +1,24 @@
-# vless-eevee repository guidance
+# KitsuRay repository guidance
 
 ## Project layout and architecture
 
 - `extension/` is the Chromium Manifest V3 browser extension. `background.js` is the service worker, `popup.html`/`popup.js` implement the popup, and `store.js` owns the `chrome.storage.local` schema and shared mutations. The extension changes Chrome proxy settings only with `scope: "regular"`; it must not route or configure system-wide networking.
-- Browser and native-helper communication uses Chrome Native Messaging with a small framed JSON protocol. The stable host name is `com.vless.eevee.helper`, and protocol compatibility is enforced by `protocolVersion` (`1` in both the extension and helper). The service worker sends commands such as `start`, `stop`, `status`, `fetchSub`, `latency`, and `speed`.
+- Browser and native-helper communication uses Chrome Native Messaging with a small framed JSON protocol. The primary host name is `com.kitsuray.helper`; `com.vless.eevee.helper` remains as an upgrade-compatibility alias. Protocol compatibility is enforced by `protocolVersion` (`1` in both the extension and helper). The service worker sends commands such as `start`, `stop`, `status`, `fetchSub`, `latency`, and `speed`.
 - `helper/` is the main Go Native Messaging host. It can handle requests directly or forward them to the system worker daemon on `127.0.0.1:17837`. The daemon is the background process used by installed packages; direct helper execution is mainly for the native-messaging/browser process.
 - `helper/cores.go` and `core_process_*` files isolate Xray, sing-box, and Mihomo differences behind core adapters. Core binaries receive generated configs and a local SOCKS5 inbound on `127.0.0.1`. Xray may consume provider JSON profiles directly; sing-box and Mihomo have separate conversion paths.
 - `helper/trayapp/` is the desktop tray application. It starts/opens the updater UI and exposes About/Exit actions. `helper/updater/` is a separate Go module that verifies release metadata and checksums, performs transactional component updates, restarts the worker, and handles OS elevation.
 - `helper/packaging/` builds Linux/macOS/Windows installers and portable archives. It also downloads and verifies the sing-box and Mihomo release assets. OS-specific service, native-host, and installer behavior lives in `helper/install/` and `helper/packaging/`.
 - There is no JavaScript package manifest or Node build step. The browser extension and packaging/source checks are plain JavaScript and Python.
 
+The browser extension writes proxy, subscription, and ping/speed state to Chrome storage, then applies a local SOCKS5 proxy to the browser only. The native helper starts or forwards to the daemon, which starts the selected core and reports a loopback port. Keep the data flow and OS boundary intact: popup/service worker -> Native Messaging -> helper/daemon -> core -> `127.0.0.1` SOCKS5.
+
+Detailed repository docs live in `docs/`: `architecture.md`, `native-messaging.md`, `proxy-cores.md`, `testing.md`, `themes.md`, `updater.md`, `packaging.md`, and `releases.md`.
+
 ## Build, test, and source checks
 
-Go is 1.21+ for all modules. Run tests from the module containing the code:
+Go is 1.21+ for all modules. There is no JavaScript package manifest or Node build step.
+
+Run tests from the module containing the code:
 
 ```bash
 cd helper
@@ -31,11 +37,40 @@ Run one Go test instead of the full module suite:
 cd helper
 go test . -run '^TestBuildXrayConfigFromLink$' -count=1 -v
 
+cd helper/trayapp
+go test . -run '^TestName$' -count=1 -v
+
 cd helper/updater
 go test . -run '^TestSemver' -count=1 -v
 ```
 
-Name and package paths differ by module; use `go test . -run '^TestName$'` for package-root tests and `go test ./... -run '^TestName$'` when searching nested packages.
+Name and package paths differ by module: use `go test . -run '^TestName$'` for package-root tests and `go test ./... -run '^TestName$'` when searching nested packages.
+
+For nested package tests, combine the package path with a focused test name:
+
+```bash
+cd helper/updater
+go test ./... -run '^TestVerifyChecksum$' -count=1 -v
+
+cd helper/trayapp
+go test ./... -run '^TestTrayMenuHasExactlyThreeItems$' -count=1 -v
+```
+
+Build the native helper from `helper/`:
+
+```bash
+GOOS=linux GOARCH=amd64 go build -o install/helper .
+GOOS=linux GOARCH=arm64 go build -o install/helper .
+GOOS=darwin GOARCH=amd64 go build -o install/helper .
+GOOS=darwin GOARCH=arm64 go build -o install/helper .
+GOOS=windows GOARCH=amd64 go build -ldflags -H=windowsgui -o install/helper.exe .
+```
+
+Linux tray builds additionally require GCC, GTK 3, and Ayatana AppIndicator development libraries:
+
+```bash
+sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev
+```
 
 Optional real-core integration test (Linux amd64/arm64, downloads cores):
 
@@ -67,6 +102,8 @@ pwsh -File helper/packaging/build-windows-msi.ps1
 
 The Linux build script also creates a portable archive and writes `dist/components-linux-<arch>.json`. The Windows and macOS scripts similarly write release artifacts under `dist/`. GitHub Actions builds Linux amd64/arm64 and Windows x64; macOS packages are intentionally built locally.
 
+For browser-extension-only changes, load `extension/` as an unpacked MV3 extension in Chrome/Chromium. Native-Messaging and proxy behavior require the installed helper or a compatible local helper setup.
+
 ## Repository conventions
 
 - Preserve the Chrome/MV3 constraint: direct extension fetches are intentionally limited. Subscription downloads go through `background.js -> callHelper("fetchSub") -> helper HTTP fetch`; only the IP-check flow should use direct `fetch()`.
@@ -79,3 +116,7 @@ The Linux build script also creates a portable archive and writes `dist/componen
 - Runtime binaries, geo databases, generated core configs, logs, `dist/`, and local key material are ignored. Do not add credentials or proxy subscriptions to source. The signing PEM and downloaded `*.dat`/core binaries belong only in local or release workflows.
 - Theme support is data-driven through `extension/themes/registry.js`. Adding or changing themes requires updating theme CSS and running both theme checks. Theme persistence must remain usable across `chrome.storage.sync` and `chrome.storage.local`.
 - `extension/manifest.json` is the source of the helper/extension release version. Packaging scripts read that version and pass it into Go builds with `main.appVersion`; release tag and component versions must remain consistent.
+- Subscription and provider parsing belong in `extension/subscription.js`, `extension/vless.js`, or the helper's proxy/profile parsers, not in core process launch code.
+- Runtime state is distinct from durable state: `chrome.storage.local` holds schema-v2 data, `chrome.storage.session` holds transient ping/speed measurements, and helper/daemon data belongs in platform-specific data directories.
+- Native protocol changes require matching updates in `extension/background.js`, `helper/main.go`, packaging/native-host manifests, and installer files. A response must remain compatible with protocol version `1` unless the entire versioned protocol is intentionally migrated.
+- Release automation verifies that the Git tag matches the helper and manifest component versions, and publishes Linux amd64/arm64 plus Windows x64 artifacts. macOS `.pkg` builds are local because the workflow excludes macOS runners.

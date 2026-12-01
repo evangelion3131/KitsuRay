@@ -1,544 +1,270 @@
+[**English**](README.md) · [Русский](REAME.ru.md) · [简体中文](README.zh_CN.md) · [Türkçe](README.tr.md) · [Español](README.es.md) · [Português (Brasil)](README.pt_BR.md) · [Tiếng Việt](README.vi.md) · [Bahasa Indonesia](README.id.md) · [Deutsch](README.de.md)
+
+---
+
 <div align="center">
 
-<img src="extension/icons/icon128.png" width="112" height="112" alt="vless-eevee logo">
+<img src="extension/icons/icon128.png" width="112" height="112" alt="KitsuRay logo">
 
-# vless-eevee
+# KitsuRay
 
-**Приватный прокси только для вашего браузера**
+**A private proxy for your browser only**
 
-Лёгкий прокси-клиент для Chrome, Brave и Chromium.<br>
-Подключайтесь к своим серверам прямо из браузера, остальные приложения не затрагиваются.
+A lightweight proxy client for Chrome, Brave, and Chromium.<br>
+Connect to your proxy servers from the browser without affecting other apps.
 
 <br>
 
 [![Release](https://img.shields.io/github/v/release/evangelion3131/vless-extension?style=flat-square&color=047857&labelColor=1F2937&label=release)](https://github.com/evangelion3131/vless-extension/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-047857?style=flat-square&labelColor=1F2937)](#-установка)
-[![Browser](https://img.shields.io/badge/Chromium-116%2B-047857?style=flat-square&labelColor=1F2937&logo=googlechrome&logoColor=white)](#-установка)
-[![Protocols](https://img.shields.io/badge/VLESS%20%C2%B7%20VMess%20%C2%B7%20Trojan%20%C2%B7%20SS-047857?style=flat-square&labelColor=1F2937&label=protocols)](#-использование)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-047857?style=flat-square&labelColor=1F2937)](#installation)
+[![Browser](https://img.shields.io/badge/Chromium-116%2B-047857?style=flat-square&labelColor=1F2937&logo=googlechrome&logoColor=white)](#installation)
+[![Protocols](https://img.shields.io/badge/VLESS%20%C2%B7%20VMess%20%C2%B7%20Trojan%20%C2%B7%20SS-047857?style=flat-square&labelColor=1F2937&label=protocols)](#supported-protocols)
 [![License](https://img.shields.io/badge/license-open%20source-047857?style=flat-square&labelColor=1F2937)](LICENSE)
 
 <br>
 
-<table>
-  <thead>
-    <tr>
-      <th align="left">Платформа</th>
-      <th align="left">Скачать</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><b>Linux</b></td>
-      <td>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.linux.amd64.deb"><img src="https://img.shields.io/badge/deb-x64-B91C1C?style=flat-square&logo=debian&logoColor=white&labelColor=1F2937" alt="deb x64"></a>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.linux.arm64.deb"><img src="https://img.shields.io/badge/deb-arm64-B91C1C?style=flat-square&logo=debian&logoColor=white&labelColor=1F2937" alt="deb arm64"></a>
-        <br>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.linux.amd64.portable.tar.gz"><img src="https://img.shields.io/badge/portable-x64-475569?style=flat-square&logo=linux&logoColor=white&labelColor=1F2937" alt="portable x64"></a>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.linux.arm64.portable.tar.gz"><img src="https://img.shields.io/badge/portable-arm64-475569?style=flat-square&logo=linux&logoColor=white&labelColor=1F2937" alt="portable arm64"></a>
-      </td>
-    </tr>
-    <tr>
-      <td><b>Windows</b></td>
-      <td>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.windows.x64.msi"><img src="https://img.shields.io/badge/MSI-x64-0B5CAD?style=flat-square&logo=windows&logoColor=white&labelColor=1F2937" alt="MSI x64"></a>
-        <br>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.windows.x64.portable.zip"><img src="https://img.shields.io/badge/portable-x64-475569?style=flat-square&logo=windows&logoColor=white&labelColor=1F2937" alt="portable x64"></a>
-      </td>
-    </tr>
-    <tr>
-      <td><b>macOS</b></td>
-      <td>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.macos.x64.pkg"><img src="https://img.shields.io/badge/pkg-x64-3F3F46?style=flat-square&logo=apple&logoColor=white&labelColor=1F2937" alt="pkg x64"></a>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.v2.1.1.macos.arm64.pkg"><img src="https://img.shields.io/badge/pkg-arm64-3F3F46?style=flat-square&logo=apple&logoColor=white&labelColor=1F2937" alt="pkg arm64"></a>
-      </td>
-    </tr>
-    <tr>
-      <td><b>Расширение</b></td>
-      <td>
-        <a href="https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff"><img src="https://img.shields.io/badge/Chrome_Web_Store-установить-1D4ED8?style=flat-square&logo=googlechrome&logoColor=white&labelColor=1F2937" alt="Chrome Web Store"></a>
-        <a href="https://github.com/evangelion3131/vless-extension/releases/latest/download/vless-eevee.extension.zip"><img src="https://img.shields.io/badge/zip-распакованное-047857?style=flat-square&logo=googlechrome&logoColor=white&labelColor=1F2937" alt="Расширение из архива"></a>
-      </td>
-    </tr>
-  </tbody>
-</table>
+| Platform | Downloads |
+|---|---|
+| Linux | [DEB x64 / ARM64](https://github.com/evangelion3131/vless-extension/releases/latest) · [Portable x64 / ARM64](https://github.com/evangelion3131/vless-extension/releases/latest) |
+| Windows | [MSI x64](https://github.com/evangelion3131/vless-extension/releases/latest) · [Portable x64](https://github.com/evangelion3131/vless-extension/releases/latest) |
+| macOS | [PKG Intel / Apple Silicon](https://github.com/evangelion3131/vless-extension/releases/latest) |
+| Browser extension | [Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff) · [ZIP](https://github.com/evangelion3131/vless-extension/releases/latest) |
 
-<sub><a href="https://github.com/evangelion3131/vless-extension/releases">Все релизы</a></sub>
+[All releases](https://github.com/evangelion3131/vless-extension/releases) · [Installation](#installation) · [Usage](#usage) · [FAQ](#faq) · [Development](#development)
 
 <br>
 
-[Установка](#-установка) &nbsp;·&nbsp; [Использование](#-использование) &nbsp;·&nbsp; [FAQ](#-faq) &nbsp;·&nbsp; [Разработка](#-разработка)
-
-<br>
-
-<img src="public/screenshot.png" width="720" alt="Скриншот vless-eevee">
+<img src="public/screenshot.png" width="720" alt="KitsuRay screenshot">
 
 </div>
 
 ---
 
-## 📖 О проекте
+## About
 
-`vless-eevee` позволяет использовать proxy-серверы прямо в браузере, не затрагивая интернет-соединение остальных приложений.
+`KitsuRay` routes browser traffic through your chosen proxy server. Other applications keep using the regular system connection.
 
-> **Как это выглядит:** добавьте ссылку на подписку → выберите сервер → нажмите «Подключить». Весь трафик браузера пойдёт через выбранный прокси.
+**Quick start:** add a subscription link → choose a server → click **Connect**.
 
-## ✨ Возможности
+## Features
 
-| | Возможность | Описание |
-|:-:|---|---|
-| 🌐 | **Только для браузера** | Telegram, Discord, игры и другие приложения используют обычное соединение |
-| 🔗 | **Подписки** | Ссылка на подписку или отдельная ссылка на proxy-сервер |
-| 📋 | **Единый список** | VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, Hysteria, TUIC, AnyTLS и другие ссылки из подписки |
-| 📊 | **Пинг и скорость** | Проверяйте до 8 серверов одновременно, сравнивайте задержку и скорость скачивания |
-| 🛡 | **Исключения по сайтам** | Откройте текущий сайт напрямую, не отключая прокси для остальных вкладок |
-| ⚡ | **Быстрое переключение** | Нажмите на другой сервер — подключение переключится автоматически |
-| 🧩 | **Несколько ядер** | Xray выбран по умолчанию; доступны также sing-box и Mihomo |
-| 🎨 | **Темы оформления** | Восемь тем с выбором системного, светлого или тёмного режима |
-| 🛡️ | **Защита от DNS/WebRTC утечек** | Ограничивает браузерные DNS-предзагрузки и WebRTC UDP в обход прокси |
-| 👥 | **Несколько профилей** | Профили браузера используют общий туннель; отключение в одном не отключает остальные |
-| 🔍 | **Проверка IP** | Посмотрите внешний IP-адрес браузера в один клик |
-| 🛟 | **Fail-closed при сбое** | Если helper пропал, браузер не переключается напрямую; отключение выполняется явно |
-| 🌙 | **Работа в фоне** | Worker стартует вместе с системой, открытое окно не нужно |
-| 🧰 | **Значок в трее** | Менеджер обновлений, окно «О программе» и выход |
-
----
-
-## 📥 Установка
-
-Для работы нужны **две части**:
-
-| Компонент | Что делает |
+| Feature | Description |
 |---|---|
-| 🧩 **Расширение браузера** | Интерфейс: подписки, список серверов, управление подключением |
-| ⚙️ **VLESS Worker** | Фоновая программа, подключающаяся через Xray, sing-box или Mihomo |
+| Browser-only proxy | Does not route traffic from other apps |
+| Subscriptions | Add a subscription URL or an individual proxy link |
+| Multiple protocols | VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, Hysteria, TUIC, AnyTLS, and more |
+| Latency and speed tests | Compare servers; test up to 8 concurrently |
+| Website bypass | Open selected sites directly without disconnecting other tabs |
+| Multiple cores | Xray, sing-box, and Mihomo |
+| DNS/WebRTC leak protection | Limits browser DNS prefetch and direct WebRTC UDP while connected |
+| Fail-closed | If the Helper disconnects, the browser does not silently switch to a direct connection |
+| Background operation | Worker runs in the background; no app window needs to stay open |
+| System tray | Update Manager, About Project, Logs, and Exit |
 
-Установщик ставит helper, Worker и все три ядра. Расширение устанавливается отдельно из Chrome Web Store и обновляется браузером.
+## Installation
 
-### 1️⃣ Скачайте установщик
+KitsuRay has two components:
 
-👉 **[Последняя версия vless-eevee](https://github.com/evangelion3131/vless-extension/releases)**
+| Component | Purpose |
+|---|---|
+| Browser extension | UI, subscriptions, server list, and connection controls |
+| KitsuRay Helper / Worker | Connects to servers using Xray, sing-box, or Mihomo |
 
-| Система | Файл |
-|---|:-:|
+The desktop installer includes the Helper, Worker, updater, and proxy cores. Install the browser extension separately.
+
+### 1. Install the desktop component
+
+Download the latest installer from [GitHub Releases](https://github.com/evangelion3131/vless-extension/releases):
+
+| OS | Package |
+|---|---|
 | Windows 10/11 (64-bit) | `.msi` |
 | macOS (Intel / Apple Silicon) | `.pkg` |
-| Linux Mint / Ubuntu / Debian (amd64, ARM64) | `.deb` |
+| Linux Mint / Ubuntu / Debian (amd64 / ARM64) | `.deb` |
 
-### 2️⃣ Установите программу
+- **Windows:** run the downloaded `.msi` and approve the installer prompt.
+- **macOS:** open the `.pkg` and follow the installer steps. Packages may not be signed; verify you downloaded them from the official releases page.
+- **Linux:** from the download directory, run `sudo apt install ./kitsuray.v*.linux.$(dpkg --print-architecture).deb`, or open the DEB with your package manager.
 
-<details open>
-<summary><b>🪟 Windows</b></summary>
+Portable archives are also available on the releases page.
 
-<br>
+### 2. Install the browser extension
 
-1. Запустите скачанный `.msi`.
-2. Если появится запрос контроля учётных записей — разрешите установку.
-3. Дождитесь завершения.
+Install [KitsuRay from the Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff). The browser updates the extension automatically.
 
-</details>
+### 3. Restart the browser
 
-<details>
-<summary><b>🍎 macOS</b></summary>
+Completely exit and reopen Chrome/Chromium, then open KitsuRay from the extensions toolbar. The Helper starts in the background with the operating system.
 
-<br>
+## Usage
 
-1. Откройте скачанный `.pkg`.
-2. Следуйте инструкциям установщика.
+1. **Add a subscription:** paste your provider's subscription URL, or add an individual proxy URL such as:
 
-> [!NOTE]
-> Установщики проекта могут быть без подписи разработчика. Если macOS предупредит о неизвестном разработчике — проверьте источник файла.
+   ```text
+   vless://uuid@server.example.com:443?security=tls&type=tcp#MyServer
+   ```
 
-</details>
+2. **Choose a server:** use the latency and speed buttons to compare servers. Tests can be configured in **Settings**.
+3. **Connect:** click **Connect** next to a server. Browser traffic will use that proxy.
+4. **Check the route:** use **Check my IP** to see the browser's external IP.
+5. **Disconnect:** click **Disconnect** to return browser traffic to the regular connection.
 
-<details>
-<summary><b>🐧 Linux Mint / Ubuntu / Debian</b></summary>
+Use **Add this website to bypass** to route a site and its subdomains directly. Manage the list in **Settings → Bypass rules**.
 
-<br>
+### Supported protocols
 
-В папке со скачанным файлом выполните:
+Supported subscription links include VLESS, VMess, Trojan, Shadowsocks (`ss://`, `shadowsocks://`), SOCKS5, HTTP(S), ShadowsocksR (`ssr://`, `shadowsocksr://`), Hysteria, Hysteria2/Hy2, TUIC, and AnyTLS.
 
-```bash
-sudo apt install ./vless-eevee.v*.linux.$(dpkg --print-architecture).deb
-```
+Core support differs:
 
-Либо откройте `.deb` через менеджер пакетов.
+| Core | Notes |
+|---|---|
+| Xray | VLESS, VMess, Trojan, Shadowsocks, SOCKS5, HTTP(S), and Xray JSON profiles |
+| sing-box | Supported links except ShadowsocksR; VLESS XHTTP is available in the Hiddify fork |
+| Mihomo | Supported links including ShadowsocksR; converts supported Xray JSON profiles |
 
-</details>
+Transports and optional parameters vary by core. Unsupported configurations are explicitly rejected.
 
-### 3️⃣ Установите расширение из Chrome Web Store
+### DNS and WebRTC protection
 
-Откройте [страницу vless-eevee в Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff) и нажмите **Установить**. Chrome Web Store автоматически устанавливает обновления расширения.
+Protection is enabled by default. While connected, the extension disables Chrome DNS prefetch and prevents WebRTC from sending UDP directly; browser settings are restored on disconnect. DNS requests for proxied sites use the local SOCKS5 proxy. Bypass-listed sites intentionally connect directly.
 
-### 4️⃣ Перезапустите браузер
+Protection applies only to browser traffic and does not change system network settings. A page may explicitly request DNS prefetch, which can bypass Chrome's prefetch setting. Some WebRTC calls may not work while protection is enabled.
 
-Полностью закройте браузер и откройте снова, затем нажмите на значок **vless-eevee** в панели расширений.
-
-✅ **Готово!**
-
-После установки helper запускается вместе с системой, а его значок появляется в системном трее. Меню состоит из трёх пунктов: **«Менеджер обновлений»**, **«О программе»** и **«Выход»**. Менеджер открывается в отдельном окне браузера и обновляет Worker, ядра и geo-файлы. Для системной папки при необходимости запрашиваются права администратора; если запрос отменён или недоступен, менеджер покажет, какие компоненты не удалось обновить. Расширение Chrome Web Store обновляется отдельно браузером.
-
-Portable-архивы содержат Worker, ядра, geo-файлы и копию расширения с `extension/manifest.json` для совместимости с updater 2.0.0. Updater 2.0.1 и новее не изменяет расширение: оно обновляется через Chrome Web Store. Release `manifest.json` содержит версии Worker, расширения, ядер и geo-файлов, `checksums.txt` — SHA-256 файлов релиза. Пакеты macOS собираются локально и добавляются в релиз отдельно. `vless-eevee.extension.zip` остаётся отдельным архивом для загрузки новых версий в Chrome Web Store.
-
-Для отладки окна запустите `vless-eevee-updater ui --dir <папка-установки>`. Команда напечатает JSON с локальным URL и запустит сервер на `127.0.0.1`; после закрытия окна сервер завершится через 60 секунд без heartbeat (но не во время обновления). Поддерживаются `--data-dir` и `--config-dir`; устаревший `--extension-dir` принимается для совместимости и игнорируется с предупреждением. Режимы CLI для скриптов остаются доступны: `vless-eevee-updater --dir <папка-установки> --check` или `--apply` (с подтверждением), `--apply --yes` — без подтверждения.
-
-Для проверки обновлений без публикации релиза updater принимает `--release-url` или `VLESS_EEVEE_RELEASE_URL`. HTTPS разрешён для обычных источников, а HTTP — только для `127.0.0.1`, `localhost` и `::1`. Скрипт ниже создаёт локальный тестовый релиз из Linux amd64 portable-архива; он меняет версии helper и расширения в копии архива, создаёт release manifest и SHA-256 суммы:
-
-```bash
-mkdir -p ~/vless-test ~/vless-test-releases
-helper/updater/scripts/make-test-release.sh \
-  dist/vless-eevee.linux.amd64.portable.tar.gz 9.9.9 ~/vless-test-releases
-tar -xzf dist/vless-eevee.linux.amd64.portable.tar.gz -C ~/vless-test
-```
-
-В первом терминале запустите сервер каталога релиза:
-
-```bash
-cd ~/vless-test-releases
-python3 -m http.server 8765 --bind 127.0.0.1
-```
-
-Во втором терминале запустите менеджер, затем откройте URL из выведенного JSON:
-
-```bash
-~/vless-test/vless-eevee-updater ui \
-  --dir ~/vless-test \
-  --data-dir ~/vless-test/data \
-  --config-dir ~/vless-test/config \
-  --release-url http://127.0.0.1:8765
-```
-
-Для проверки отказа по хешу добавьте `--corrupt-hash` к вызову `make-test-release.sh`.
-
----
-
-## 🚀 Использование
-
-### 🔗 1. Добавьте подписку
-
-Подписка — это ссылка от вашего VPN-провайдера со списком серверов.
-
-1. Откройте расширение.
-2. Вставьте ссылку в поле ввода.
-3. Нажмите **«+»** и дождитесь загрузки серверов.
-
-```text
-https://provider.com/sub/xxxxxxxx
-```
-
-Или добавьте отдельную proxy-ссылку, например VLESS:
-
-```text
-vless://uuid@server.example.com:443?security=tls&type=tcp#MyServer
-```
-
-> [!IMPORTANT]
-> Поддерживаются ссылки proxy-схем, перечисленных ниже; используйте ссылку, полученную от своего провайдера.
-
-### 🖥 2. Выберите сервер
-
-Выберите сервер из списка. Если провайдер изменил список — нажмите **↻**, чтобы обновить подписку.
-Для сравнения серверов используйте кнопки пинга и скорости или запустите замер для всего списка. Размер и таймаут теста скорости настраиваются в разделе **Настройки**.
-Кнопка **«Добавить текущий сайт в исключения»** направит сайт и его поддомены напрямую. Список можно изменить в **Настройки → Исключения**.
-
-В **Настройки → Подключение** можно выбрать ядро; по умолчанию используется sing-box. Поддерживаются VLESS, VMess, Trojan, Shadowsocks (`ss://` и `shadowsocks://`), SOCKS5, HTTP(S), ShadowsocksR (`ssr://` и `shadowsocksr://`), Hysteria, Hysteria2/Hy2, TUIC и AnyTLS. Xray принимает VLESS/VMess/Trojan/SS и готовые Xray JSON-профили; sing-box принимает перечисленные схемы, кроме SSR, и поддерживает VLESS XHTTP благодаря форку Hiddify; Mihomo принимает перечисленные схемы, включая SSR и VLESS XHTTP, и конвертирует поддерживаемые Xray JSON-профили. У разных ядер отличаются поддерживаемые транспорты и параметры.
-
-Защита от утечек включена по умолчанию. Пока прокси подключён, расширение отключает DNS-предзагрузку Chrome и запрещает WebRTC отправлять UDP напрямую; настройки браузера восстанавливаются при отключении. DNS запросы для проксируемых сайтов проходят через SOCKS5-прокси. Сайты, добавленные в исключения, намеренно идут напрямую; защита ограничена браузерным трафиком и не меняет системные настройки сети. DNS-prefetch, явно запрошенный веб-страницей, может обходить настройку предзагрузки Chrome. WebRTC может быть недоступен при включённой защите.
-
-### ⚡ 3. Подключитесь
-
-Нажмите **«Подключить»** рядом с сервером. Браузер начнёт использовать выбранный прокси.
-
-### 🔍 4. Проверьте подключение
-
-Нажмите **«IP?»** — расширение покажет внешний IP-адрес. Если он изменился на адрес вашего сервера, всё работает.
-
-Для дополнительной проверки: [2ip.io](https://2ip.io/) · [browserleaks.com/ip](https://browserleaks.com/ip)
-
-### 🔌 5. Отключитесь
-
-Нажмите **«Отключить»** — браузер вернётся к обычному соединению. Остальные приложения всё это время работают напрямую.
-
----
-
-## 🌐 Как это работает
+## How it works
 
 ```mermaid
 flowchart TD
-    A["🌍 Браузер<br/>Chrome / Brave"] -->|"локальный SOCKS5"| B["⚙️ VLESS Worker<br/>+ выбранное ядро"]
-    B -->|"Proxy-туннель"| C["🖥 Ваш сервер"]
+    A["Browser<br/>Chrome / Brave"] -->|"Local SOCKS5"| B["KitsuRay Worker<br/>+ selected core"]
+    B -->|"Proxy tunnel"| C["Your server"]
 ```
 
-Программа **не перенаправляет системный трафик**. Прокси включается только в настройках самого браузера.
+KitsuRay changes only the browser's proxy settings; it does not route system-wide traffic.
 
----
-
-## ❓ FAQ
+## FAQ
 
 <details>
-<summary><b>Расширение не подключается</b></summary>
+<summary><b>The extension cannot connect</b></summary>
 
-<br>
-
-- Убедитесь, что VLESS Worker установлен
-- Проверьте, что фоновая служба запущена
-- Перезапустите браузер
-- Попробуйте другой сервер
+- Confirm the desktop Helper is installed and its background service is running.
+- Restart the browser after installing the Helper.
+- Try another server.
 
 </details>
 
 <details>
-<summary><b>Список серверов не загружается</b></summary>
+<summary><b>Subscriptions do not load</b></summary>
 
-<br>
-
-- Проверьте правильность ссылки
-- Убедитесь, что подписка доступна и не просрочена
-- Попробуйте открыть ссылку в обычном браузере
-- Нажмите кнопку обновления **↻**
+- Check the URL and confirm the subscription is available and not expired.
+- Try opening the URL in a regular browser tab.
+- Use the refresh button.
 
 </details>
 
 <details>
-<summary><b>Подключение есть, но сайты не открываются</b></summary>
+<summary><b>Connected, but websites do not load</b></summary>
 
-<br>
-
-- Проверьте работоспособность сервера и его портов
-- Попробуйте другой сервер
-- Убедитесь, что системное время выставлено правильно — оно влияет на TLS и REALITY
+Check the server and port, try another server, and verify your system clock. Time affects TLS and REALITY.
 
 </details>
 
 <details>
-<summary><b>После установки расширение не появляется</b></summary>
+<summary><b>Internet stops working after disconnecting</b></summary>
 
-<br>
-
-- Установите расширение из [Chrome Web Store](https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff)
-- Убедитесь, что helper установлен и браузер перезапущен после установки helper
+If the Helper connection is lost, the proxy intentionally remains pointed at the local SOCKS5 endpoint to prevent a silent direct-connection fallback. Open KitsuRay and disconnect explicitly; restart the browser if it is unresponsive.
 
 </details>
 
 <details>
-<summary><b>После отключения прокси интернет не работает</b></summary>
+<summary><b>Does the app window or terminal need to stay open?</b></summary>
 
-<br>
-
-При потере связи с helper прокси намеренно остаётся направленным на локальный SOCKS5, чтобы браузер не переключился незаметно на прямое соединение. Откройте расширение и отключитесь явно; если браузер не отвечает, перезапустите его.
+No. The Worker runs in the background as an operating-system service.
 
 </details>
 
-<details>
-<summary><b>Нужно ли держать терминал или окно программы открытым?</b></summary>
+## Limitations and security
 
-<br>
+- Requires Chrome/Chromium 116 or later.
+- Does not automatically select the fastest server.
+- Malformed or unknown subscription entries are skipped.
+- Xray JSON profiles may contain protocols supported only by Xray.
+- sing-box does not support ShadowsocksR; use Mihomo for those links.
+- Website bypass rules connect directly; protection does not cover system traffic.
+- DNS/WebRTC protection reduces leak risks but cannot guarantee protection in every website/browser scenario.
+- WebRTC UDP is restricted while protection is enabled, which may affect calls.
+- Windows and macOS installers may show an unsigned-app warning.
 
-Нет. Worker работает в фоне и запускается средствами операционной системы.
+KitsuRay is open source. Review or build the code from the [repository](https://github.com/evangelion3131/vless-extension); get official packages from [Releases](https://github.com/evangelion3131/vless-extension/releases).
 
-</details>
+> **Keep your credentials private:** subscription URLs and proxy configurations contain credentials that may allow others to access your servers.
 
----
+## Development
 
-## ⚠️ Известные ограничения
+See the [technical documentation](docs/README.md) for architecture, packaging, native messaging, proxy cores, and tests.
 
-- Требуется **Chrome 116** или новее
-- Нет автоматического выбора самого быстрого сервера
-- В текстовых подписках распознаются VLESS, VMess, Trojan, SS, SSR, Hysteria/Hysteria2, TUIC и AnyTLS; повреждённые или неизвестные ссылки учитываются как пропущенные
-- Готовые JSON-конфигурации Xray поддерживаются только ядром Xray и могут содержать другие протоколы
-- sing-box не поддерживает SSR; для такой ссылки выберите Mihomo
-- Не каждый транспорт или дополнительный параметр поддерживается всеми ядрами; несовместимые варианты явно отклоняются
-- Некоторые провайдеры ограничивают загрузку подписок по User-Agent и другим параметрам
-- Исключения по сайтам идут напрямую; защита не охватывает системный трафик
-- Chrome не позволяет расширению отключить DNS-prefetch, явно запрошенный самой страницей; включённая защита снижает риск утечек, но не гарантирует их отсутствие во всех сценариях
-- Установщики Windows и macOS могут показывать предупреждения — они не подписаны сертификатами разработчика
+To open the updater UI for a local installation during development, run:
 
-> [!WARNING]
-> При включённой защите WebRTC не сможет отправлять UDP напрямую и некоторые звонки могут не работать. DNS/WebRTC защита относится только к Chrome/Chromium и не заменяет проверку утечек на используемых сайтах.
+```bash
+kitsuray-updater ui --dir <install-directory>
+```
 
-## 🔒 Безопасность и открытый код
-
-`vless-eevee` — проект с открытым исходным кодом. Вы можете изучить код расширения и Worker, собрать всё из исходников или проверить отдельные компоненты.
-
-- 📦 [Исходный код](https://github.com/evangelion3131/vless-extension)
-- 🏷 [Готовые версии (Releases)](https://github.com/evangelion3131/vless-extension/releases)
-
-> [!CAUTION]
-> Не передавайте посторонним ссылку на подписку и proxy-конфигурацию: они содержат учётные данные, которые позволяют подключиться к вашим серверам.
-
----
-
-## 🛠 Разработка
-
-> Раздел для разработчиков и тех, кто хочет собрать проект самостоятельно.
-
-Дополнительная техническая документация: [docs/README.md](docs/README.md).
-
-### 🗂 Структура проекта
+### Project layout
 
 ```text
-vless-eevee/
+KitsuRay/
 ├── extension/       # Chrome Extension (Manifest V3)
-└── helper/          # Native Messaging Worker на Go
-    ├── updater/     # Отдельный менеджер обновлений
-    ├── install/     # Установочные файлы и скрипты
-    └── ...
+└── helper/          # Go Native Messaging Worker
+    ├── updater/     # Standalone update manager
+    ├── install/     # Installers and scripts
+    └── trayapp/     # System tray app
 ```
 
-### 🧱 Архитектура
+### Build the Worker
 
-| Компонент | Роль |
-|---|---|
-| `extension/` | Интерфейс, список серверов, включение/отключение прокси через `chrome.proxy` |
-| `helper/` | Нативный компонент на Go: принимает команды через Native Messaging и управляет выбранным ядром |
-| `helper/trayapp/` | Значок helper в системном трее; запускает отдельный updater |
-| `helper/updater/` | Проверяет релизные версии и обновляет файлы Worker, ядер и geo-базы |
-| Xray / sing-box / Mihomo | Подключаются к proxy-серверам поддерживаемых схем и поднимают локальный SOCKS5-прокси |
-
-### 📄 Поддерживаемые форматы подписок
-
-Подписки обрабатываются автоматически.
-
-**1. Готовая конфигурация Xray (JSON)**
-
-Конфигурации с `outbounds` — одним объектом или массивом. Используются почти без изменений: сохраняются routing-правила, DNS и другие настройки провайдера. Заменяется только блок `inbounds`, чтобы использовать свободный локальный SOCKS-порт.
-Для sing-box VLESS (TCP, WS, gRPC, HTTP/2, HTTPUpgrade и XHTTP) и Hysteria v2 outbound’ы преобразуются в нативную конфигурацию; XHTTP работает на форке sing-box от Hiddify, а несколько поддерживаемых outbound’ов объединяются в балансируемую группу. Для Mihomo Xray VLESS-профили, включая XHTTP, преобразуются в YAML с настройками выбранного узла; поддерживаются также Xray Hysteria outbound’ы. Другие Xray outbound’ы и неподдерживаемые параметры требуют ядро Xray.
-Профили, содержащие только Hysteria v2 outbound’ы, отображаются одним узлом; sing-box объединяет их в балансируемую группу.
-
-**2. Список proxy-ссылок**
-
-Base64, Base64 URL-safe или обычный текст (по одной ссылке в строке): VLESS, VMess, Trojan, SS/Shadowsocks, SSR/ShadowsocksR, SOCKS5, HTTP(S), Hysteria, Hysteria2/Hy2, TUIC и AnyTLS.
-
-| Ядро | Поддержка ссылок |
-|---|---|
-| Xray | VLESS, VMess, Trojan, SS, SOCKS5, HTTP(S); также готовые Xray JSON-профили |
-| sing-box | Все перечисленные схемы, кроме SSR |
-| Mihomo | Все перечисленные схемы, включая SSR |
-
-### 🔨 Сборка Worker
-
-Нужен [Go 1.21+](https://go.dev/dl/). Native Messaging Worker не имеет сторонних зависимостей. Tray использует `github.com/getlantern/systray`; сборка под Linux также требует GCC, GTK 3 и Ayatana AppIndicator (`libgtk-3-dev`, `libayatana-appindicator3-dev`).
+Requires [Go 1.21+](https://go.dev/dl/). The tray app uses `github.com/getlantern/systray`; Linux builds also need GCC, GTK 3, and Ayatana AppIndicator development packages.
 
 ```bash
 cd helper
+GOOS=linux GOARCH=amd64 go build -o install/helper .
+GOOS=linux GOARCH=arm64 go build -o install/helper .
+GOOS=darwin GOARCH=amd64 go build -o install/helper .
+GOOS=darwin GOARCH=arm64 go build -o install/helper .
+GOOS=windows GOARCH=amd64 go build -ldflags -H=windowsgui -o install/helper.exe .
 ```
 
-| Платформа | Команда |
-|---|---|
-| macOS Apple Silicon | `GOOS=darwin GOARCH=arm64 go build -o install/helper .` |
-| macOS Intel | `GOOS=darwin GOARCH=amd64 go build -o install/helper .` |
-| Linux x64 | `GOOS=linux GOARCH=amd64 go build -o install/helper .` |
-| Linux ARM64 | `GOOS=linux GOARCH=arm64 go build -o install/helper .` |
-| Windows x64 | `GOOS=windows GOARCH=amd64 go build -ldflags -H=windowsgui -o install/helper.exe .` |
+### Tests
 
-### 📦 Ядра прокси
-
-Скачайте релиз с [XTLS/Xray-core](https://github.com/XTLS/Xray-core/releases):
-
-| ОС | Архив |
-|---|---|
-| macOS Apple Silicon | `Xray-macos-arm64-v8a.zip` |
-| macOS Intel | `Xray-macos-64.zip` |
-| Linux x64 | `Xray-linux-64.zip` |
-| Linux ARM64 | `Xray-linux-arm64-v8a.zip` |
-| Windows x64 | `Xray-windows-64.zip` |
-
-Установщики включают Xray и его geo-базы. Форк Hiddify sing-box с поддержкой XHTTP и Mihomo загружаются с GitHub Releases по точной архитектуре ОС; перед установкой скрипт проверяет SHA-256 по метаданным релиза.
-
-Для ручной установки скрипты требуют Python 3 и доступ к GitHub Releases. Поместите Xray и geo-базы рядом с helper:
-
-```text
-helper/install/
-├── helper
-├── xray
-├── geoip.dat
-└── geosite.dat
-```
-
-> [!NOTE]
-> `geoip.dat` и `geosite.dat` нужны для routing-правил вроде `geoip:ru` и `geosite:category-ru`. Без них некоторые конфигурации Xray не запустятся.
-
-### 🧪 Ручная установка Worker
-
-Для локальной разработки распакованного расширения:
-
-<details>
-<summary><b>🐧 Linux</b></summary>
+Run tests from each Go module:
 
 ```bash
-cd helper/install
-chmod +x install-linux.sh
-./install-linux.sh
+(cd helper && go test ./...)
+(cd helper/trayapp && go test ./...)
+(cd helper/updater && go test ./...)
 ```
 
-Скрипт регистрирует Native Messaging host для Chrome, Chromium и Brave.
-
-</details>
-
-<details>
-<summary><b>🍎 macOS</b></summary>
+Python source checks:
 
 ```bash
-cd helper/install
-chmod +x install-macos.sh
-./install-macos.sh
+python3 helper/packaging/test-download-cores.py
+python3 helper/packaging/test-packaging.py
+python3 scripts/check-extension-theme-flow.py
+python3 scripts/check-extension-theme-tokens.py
 ```
 
-</details>
+### Platform services and uninstall
 
-<details>
-<summary><b>🪟 Windows (PowerShell)</b></summary>
-
-```powershell
-cd helper\install
-powershell -ExecutionPolicy Bypass -File install-windows.ps1
-```
-
-</details>
-
-ID расширения передавать не нужно — он уже указан в конфигурации проекта.
-
-### 🏗 Сборка установщиков
-
-Установщики **MSI** (Windows) и **DEB** (Debian / Ubuntu / Mint), а также переносимые архивы Linux/Windows собираются через GitHub Actions. Пакеты **PKG** для macOS собираются локально и загружаются отдельно: GitHub-hosted macOS runners могут слишком долго ждать запуска.
-
-- При пуше Git-тега, начинающегося с `v` (например `v0.1.0`), установщики прикрепляются к GitHub Release
-- При ручном запуске workflow файлы доступны в разделе **Artifacts**
-- Установщики включают Worker, updater, Xray, sing-box, Mihomo и Geo-базы
-
-### 🖥 Особенности по ОС
-
-| ОС | Как устроено |
+| OS | Background service / data |
 |---|---|
-| 🐧 **Linux** | Системная служба `vless-eevee-worker.service` (systemd, перезапуск при сбое) и Native Messaging manifests. Рабочие данные: `/var/lib/vless-eevee` |
-| 🍎 **macOS** | LaunchDaemon `com.vless.eevee.worker` и системные Native Messaging manifests |
-| 🪟 **Windows** | Worker запускается установщиком и добавляется в автозапуск через реестр. Рабочие данные: `%LOCALAPPDATA%\vless-eevee` |
+| Linux | systemd `kitsuray-worker.service`; data in `/var/lib/kitsuray` |
+| macOS | LaunchDaemon `com.kitsuray.worker` |
+| Windows | Worker starts at login; data in `%LOCALAPPDATA%\kitsuray` |
 
-Для локальной разработки расширение можно загрузить вручную в режиме разработчика. Обычная установка выполняется через Chrome Web Store; updater расширение не изменяет.
-
-### 🗑 Удаление
-
-| ОС | Как удалить |
-|---|---|
-| 🐧 Linux | Удалите пакет через менеджер пакетов. Служба, политики и manifests удалятся, данные в `/var/lib/vless-eevee` сохранятся |
-| 🍎 macOS | `sudo helper/packaging/uninstall-macos.sh` |
-| 🪟 Windows | «Установленные приложения» или MSI-деинсталлятор |
-
----
-
-## 🗺 Планы развития
-
-- [x] Поддержка URL подписок
-- [x] Поддержка JSON-конфигураций Xray
-- [x] Установщики для Windows, macOS и Linux
-- [x] Проверка пинга и скорости серверов
-- [x] Автоматическое обновление подписок
-- [x] Защита от WebRTC-утечек
-- [x] Публикация в Chrome Web Store
+Uninstall via your package manager on Linux, run `sudo helper/packaging/uninstall-macos.sh` on macOS, or use **Installed Apps** / the MSI uninstaller on Windows. Linux user data is preserved.
 
 ---
 
 <div align="center">
 
-**Лицензия:** см. файл [`LICENSE`](LICENSE)
+**License:** see [`LICENSE`](LICENSE)
 
 </div>

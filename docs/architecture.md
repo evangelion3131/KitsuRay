@@ -1,6 +1,6 @@
 # Архитектура проекта
 
-vless-eevee состоит из браузерного popup/service worker, native helper, одного из трех proxy-cores и платформенного UI для обновлений.
+KitsuRay состоит из браузерного popup/service worker, native helper, одного из трех proxy-cores и платформенного UI для обновлений.
 
 ## Основные контуры
 

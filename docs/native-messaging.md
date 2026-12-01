@@ -7,7 +7,7 @@
 Сообщения имеют переменный JSON payload длиной в 4 байта little-endian. Подключение идентифицируется именем:
 
 ```text
-com.vless.eevee.helper
+com.kitsuray.helper
 ```
 
 Поле `protocolVersion` равно `1`. Несовместимый protocol version отклоняется на стороне extension.
