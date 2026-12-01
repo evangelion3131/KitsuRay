@@ -1,6 +1,6 @@
 # Privacy Policy — KitsuRay
 
-_Last updated: 26 November 2026_
+_Last updated: 1 December 2026_
 
 KitsuRay is a browser extension that routes browser traffic through a
 proxy server that you provide. This policy explains what the extension does
