@@ -46,3 +46,7 @@ site/src/assets/vless-icon.png
 # Python cache files
 __pycache__/
 *.pyc
+
+# --- GitHub / Copilot / Skills ---
+.github/copilot-instructions.md
+.github/skills/
