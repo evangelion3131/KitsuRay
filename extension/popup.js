@@ -385,6 +385,21 @@ async function syncHelperLanguage(language) {
   if (syncedHelperLanguage === helperLanguage) return { ok: true };
   if (helperLanguageSync?.language === helperLanguage) return helperLanguageSync.promise;
   const promise = send({ cmd: "saveLanguage", language: helperLanguage }).then((result) => {
+    if (!result.ok && result.error === "unknown cmd") {
+      console.warn("Фоновый обработчик расширения устарел; синхронизирую язык напрямую с helper.");
+      return saveLanguageDirectly(helperLanguage).then((directResult) => {
+        if (directResult.ok) {
+          syncedHelperLanguage = language;
+          return directResult;
+        }
+        console.warn("Could not sync language with helper:", directResult.error);
+        toast(helperLanguage === "en"
+          ? `Desktop UI language could not be synchronized: ${directResult.error || "no response"}`
+          : `Не удалось синхронизировать язык приложений: ${directResult.error || "нет ответа"}`,
+        { kind: "error" });
+        return directResult;
+      });
+    }
     if (result.ok) {
       syncedHelperLanguage = language;
       return result;
