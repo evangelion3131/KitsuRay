@@ -303,6 +303,66 @@ function setupShortcutHint() {
   shortcutHint.title = "Сочетание клавиш для открытия: Option+Shift+V";
 }
 
+function sendNativeCommand(hostName, cmd, payload) {
+  return new Promise((resolve) => {
+    let port;
+    let settled = false;
+    let timer;
+    const id = ++nativeMessageId;
+    let onMessage;
+    let onDisconnect;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (port) {
+        port.onMessage.removeListener(onMessage);
+        port.onDisconnect.removeListener(onDisconnect);
+        port.disconnect();
+      }
+      resolve(result);
+    };
+
+    try {
+      port = chrome.runtime.connectNative(hostName);
+    } catch (error) {
+      finish({ ok: false, error: error?.message || String(error) });
+      return;
+    }
+
+    onMessage = (message) => {
+      if (message?.id !== id) return;
+      if (message.protocolVersion != null && message.protocolVersion !== NATIVE_PROTOCOL_VERSION) {
+        finish({ ok: false, error: `Несовместимая версия протокола helper: ${message.protocolVersion}` });
+        return;
+      }
+      finish(message);
+    };
+    onDisconnect = () => {
+      finish({ ok: false, error: chrome.runtime.lastError?.message || "helper disconnected" });
+    };
+    port.onMessage.addListener(onMessage);
+    port.onDisconnect.addListener(onDisconnect);
+    timer = setTimeout(() => finish({ ok: false, error: "helper не отвечает (таймаут)" }), 4000);
+    try {
+      port.postMessage({ id, cmd, ...payload, protocolVersion: NATIVE_PROTOCOL_VERSION });
+    } catch (error) {
+      finish({ ok: false, error: error?.message || String(error) });
+    }
+  });
+}
+
+async function saveLanguageDirectly(language) {
+  let result = await sendNativeCommand(NATIVE_HOST_NAME, "uiLanguage", { language });
+  if (
+    !result.ok &&
+    /native messaging host.*(?:not found|does not exist|not registered)/i.test(result.error || "")
+  ) {
+    result = await sendNativeCommand(LEGACY_NATIVE_HOST_NAME, "uiLanguage", { language });
+  }
+  return result;
+}
+
 // Определяем, установлен ли helper: "status" отвечает — значит есть.
 async function checkHelperAndRoute() {
   const status = await send({ cmd: "helperStatus" });
