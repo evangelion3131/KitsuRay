@@ -14,7 +14,7 @@
 #include "extension-ids.issinc"
 
 #define AppName    "KitsuRay"
-#define AppVersion "2.2.4"
+#define AppVersion "2.2.5"
 #define HostName   "com.kitsuray.helper"
 #define LegacyHostName "com.vless.eevee.helper"
 

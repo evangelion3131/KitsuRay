@@ -171,31 +171,34 @@ jobs:
 
           ## Highlights
 
-          - Isolated proxy-core sessions by Native Messaging client, giving each browser profile its own core process and SOCKS5 port so switching or stopping one does not affect another.
-          - Added a clearly labeled Your.VPN referral card to the empty server list, with website and Telegram links.
-          - Added a separate Chrome Web Store ZIP with the manifest key omitted; the regular extension ZIP retains its key for manual installation.
+          - Give each browser profile an independent proxy-core session and SOCKS5 port; switching or stopping a server in one profile no longer affects another.
+          - Switch servers directly while connected, with connection checks and clear error notifications when a server cannot be reached.
+          - Save theme selections immediately and use macOS Light as the default theme.
+          - Show connection errors as popup notifications and recover language synchronization when an older extension background worker is active.
+          - Match the unpacked extension ID to the Chrome Web Store listing.
+          - Add a Your.VPN referral card to the empty server list and a Star History chart to the README.
 
           ## Update
 
           Installers include the Helper, Worker, updater, and proxy cores. Linux and Windows packages are built by GitHub Actions; macOS installer and portable packages for Intel and Apple Silicon are built locally and attached to the release. Use the Chrome Web Store ZIP for store submission or the regular extension ZIP for manual installation.
 
-          ## Установка расширения из архива
+          ## Installing the extension from an archive
 
-          Помимо Chrome Web Store, расширение можно установить вручную из распакованного архива. Это удобно для браузеров без доступа к магазину и для проверки тестовых сборок.
+          In addition to the Chrome Web Store version, you can install the extension manually from an unpacked archive. This is useful for browsers without access to the store and for testing builds.
 
-          1. Скачайте архив расширения (`.zip`) из раздела Assets этого релиза и распакуйте его в постоянную папку, которую вы не будете удалять или переносить.
-          2. Откройте `chrome://extensions` (в Brave: `brave://extensions`) и включите **режим разработчика**.
-          3. Нажмите **«Загрузить распакованное расширение»** и выберите папку с распакованным архивом.
-          4. Установите пакет helper для вашей системы из Assets этого релиза, если он ещё не установлен.
+          1. Download the extension archive (`.zip`) from this release's Assets section and extract it to a permanent folder that you will not delete or move.
+          2. Open `chrome://extensions` (or `brave://extensions` in Brave) and enable **Developer mode**.
+          3. Click **Load unpacked** and select the folder containing the extracted archive.
+          4. If it is not already installed, install the Helper package for your system from this release's Assets.
 
-          Особенности:
+          Notes:
 
-          - Расширение из архива не обновляется автоматически. Для обновления используйте менеджер обновлений (он умеет обновлять распакованное расширение) либо замените файлы в папке вручную и нажмите **Reload** на странице расширений.
-          - Не устанавливайте одновременно версию из магазина и распакованную: оставьте одну.
+          - The unpacked extension does not update automatically. To update it, use the update manager (which can update unpacked extensions), or replace the files in the folder manually and click **Reload** on the extensions page.
+          - Do not install the Chrome Web Store version and the unpacked version at the same time; keep only one installed.
 
-          ### Установка пакетов
+          ### Packages
 
-          | Платформа | Артефакт |
+          | Platform | Artifact |
           |---|---|
           | Linux (amd64) | `kitsuray.v{version}.linux.amd64.deb` |
           | Linux (arm64) | `kitsuray.v{version}.linux.arm64.deb` |
@@ -208,7 +211,7 @@ jobs:
           | Manual-install extension | `kitsuray.extension.zip` |
           | Release verification | `checksums.txt`, `manifest.json` |
 
-          ### Версии компонентов
+          ### Component versions
 
           Worker: {components["helper"]} · Extension: {extension_version} · Xray: {cores["xray"]} · sing-box: {components["cores"]["sing-box"]}
           · Mihomo: {components["cores"]["mihomo"]} · geoip.dat: {geo["geoip"]} · geosite.dat: {geo["geosite"]}
