@@ -1449,13 +1449,13 @@ async function onToggle() {
         connected = true;
         activeServer = res.server || serverMetadata(srv);
       } else {
-        errorLine.textContent = res.error || "не удалось подключиться";
+        reportConnectionError(res.error, "не удалось подключиться");
       }
     } else {
       const res = await send({ cmd: "disconnect" });
       connected = false;
       activeServer = res.server || activeServer;
-      if (!res.ok) errorLine.textContent = res.error || "не удалось отключиться";
+      if (!res.ok) reportConnectionError(res.error, "не удалось отключиться");
     }
   } finally {
     busy = false;
