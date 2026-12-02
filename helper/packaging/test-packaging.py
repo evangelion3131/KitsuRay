@@ -97,8 +97,8 @@ if "shortcut-hint" not in popup_html or "Alt+Shift+V" not in popup_html:
     fail("popup must show the shortcut hint left of the settings button")
 if 'href="https://www.donationalerts.com/r/evangelion31"' not in popup_html or 'class="donation-link"' not in popup_html:
     fail("popup must include a designed Donation Alerts link")
-if 'id="addBtn" data-icon="link"' not in popup_html or 'link:' not in (ROOT / "extension/popup.js").read_text():
-    fail("the subscription add button must use a link icon instead of a text plus")
+if 'id="addBtn" data-icon="enter"' not in popup_html or 'enter:' not in (ROOT / "extension/popup.js").read_text():
+    fail("the subscription add button must use the Enter icon")
 if 'id="pasteAddBtn" data-icon="clipboard"' not in popup_html:
     fail("popup must provide a clipboard add button")
 if 'id="pingAllBtn" class="icon-btn" data-icon="bolt"' not in popup_html or \
@@ -114,10 +114,10 @@ popup_css = (ROOT / "extension/popup.css").read_text()
 if ".hero-status.on" not in popup_css or "var(--status-success)" not in popup_css:
     fail("non-macOS connected status must retain the plain theme status style")
 macos_theme = (ROOT / "extension/themes/macos.css").read_text()
-if "[data-theme=\"macos\"] .hero-status.on" not in macos_theme or "background: #22c55e" not in macos_theme:
+if "[data-theme=\"macos\"] .hero-status.on" not in macos_theme or "background: var(--accent)" not in macos_theme:
     fail("macOS connected status must use a green badge")
-if "--accent: #22c55e" not in macos_theme or "--power-active: #22c55e" not in macos_theme:
-    fail("macOS theme accents must use green-500")
+if "--accent: #008057" not in macos_theme or "--power-active: #008057" not in macos_theme:
+    fail("macOS theme accents must use the green accent")
 if '[data-theme="macos"] .power {' not in macos_theme or "border: 1px solid var(--border-strong)" not in macos_theme:
     fail("macOS power button must have a visible border")
 if "[data-theme=\"macos\"] .hero-status.off" not in macos_theme or "background: #ef4444" not in macos_theme:
