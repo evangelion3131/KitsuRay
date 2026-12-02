@@ -65,10 +65,12 @@ const helperVersionValue = $("helperVersionValue");
 const extensionVersionValue = $("extensionVersionValue");
 const versionWarning = $("versionWarning");
 const themeModeOptions = [...document.querySelectorAll('input[name="themeMode"]')];
-const themeSaveBtn = $("themeSaveBtn");
-const themeCancelBtn = $("themeCancelBtn");
 const themeGrid = $("themeGrid");
 let themeChoices = [];
+const NATIVE_HOST_NAME = "com.kitsuray.helper";
+const LEGACY_NATIVE_HOST_NAME = "com.vless.eevee.helper";
+const NATIVE_PROTOCOL_VERSION = 1;
+let nativeMessageId = 0;
 
 // ---------- состояние ----------
 
@@ -94,6 +96,8 @@ let syncedHelperLanguage = "";
 let helperLanguageSync = null;
 let selectedTheme = DEFAULT_THEME;
 let savedTheme = DEFAULT_THEME;
+let themeSaveQueue = Promise.resolve();
+let themeSelectionId = 0;
 
 // ---------- иконки ----------
 
