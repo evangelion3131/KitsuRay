@@ -180,7 +180,7 @@ jobs:
 
           ## Update
 
-          Installers include the Helper, Worker, updater, and proxy cores. Linux and Windows packages are built by GitHub Actions; macOS installer and portable packages for Intel and Apple Silicon are built locally and attached to the release. Use the Chrome Web Store ZIP for store submission or the regular extension ZIP for manual installation.
+          Installers include the Helper, Worker, updater, and proxy cores. Linux and Windows packages are built by GitHub Actions. macOS installer and portable packages require a separate local build and are added when that build is available. Use the Chrome Web Store ZIP for store submission or the regular extension ZIP for manual installation.
 
           ## Installing the extension from an archive
 
