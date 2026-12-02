@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Source-level checks for theme persistence, preview cancellation, and storage fallback."""
+"""Source-level checks for immediate theme persistence and storage fallback."""
 
 from pathlib import Path
 
@@ -18,7 +18,7 @@ def require(condition, message):
 
 
 require('const THEME_STORAGE_KEY = "uiTheme"' in registry, "storage key must remain uiTheme")
-require('name: "classic", mode: "dark"' in registry, "Classic must be the no-choice default")
+require('name: "macos", mode: "light"' in registry, "macOS light must be the no-choice default")
 require("readStoredTheme(globalThis.chrome?.storage?.sync" in registry, "theme load must read sync storage")
 require("readStoredTheme(globalThis.chrome?.storage?.local" in registry, "theme load must read local storage")
 require("Number(local.revision || 0) > Number(synced?.revision || 0)" in registry,
@@ -31,9 +31,11 @@ require("chrome.storage.sync недоступно" in registry and "if (!syncSav
         "unavailable or failing sync storage must fall back to local")
 require("await window.vlessThemeReady" in popup and "loadTheme()" in initializer,
         "popup must wait for the storage-backed initial theme")
-require('await send({ cmd: "persistTheme", theme: selectedTheme })' in popup,
-        "confirmation must await the background save request")
-require('theme: await saveTheme(selectedTheme)' in popup and 'result.error === "unknown cmd"' in popup,
+require('await send({ cmd: "persistTheme", theme })' in popup and "function saveSelectedTheme()" in popup,
+        "theme changes must immediately queue background persistence")
+require("saveSelectedTheme();" in popup,
+        "choosing a theme or mode must persist it immediately")
+require('theme: await saveTheme(theme)' in popup and 'result.error === "unknown cmd"' in popup,
         "an older active service worker must fall back to direct storage persistence")
 require('const themeResult = await send({ cmd: "saveTheme", theme: selectedTheme })' in popup,
         "startup helper synchronization must use the existing helper-only command")
@@ -42,14 +44,11 @@ require("const theme = await persistTheme(req.theme)" in background,
 require("themeName: req.theme?.name, themeMode: req.theme?.mode" in background,
         "helper synchronization must receive a copy of the normalized stored theme")
 
-cancel = popup.split('themeCancelBtn.addEventListener("click",', 1)[-1].split("});", 1)[0]
-require("selectedTheme = savedTheme" in cancel and "send(" not in cancel and "saveTheme" not in cancel,
-        "cancel must only restore the in-memory preview")
-choice_handler = popup.split('choice.addEventListener("click",', 1)[-1].split(");", 1)[0]
-require("selectedTheme = normalizeTheme" in choice_handler and "send(" not in choice_handler,
-        "choosing a card must only update the in-memory preview")
+choice_handler = popup.split('choice.addEventListener("click",', 1)[-1].split("return choice;", 1)[0]
+require("selectedTheme = normalizeTheme" in choice_handler and "saveSelectedTheme()" in choice_handler,
+        "choosing a card must immediately save the selected theme")
 
 if errors:
     raise SystemExit("\n".join(errors))
 
-print("OK: confirmation → background storage → popup reload; cancel remains preview-only; sync/local fallback is wired.")
+print("OK: theme choice → immediate background storage → helper sync; sync/local fallback is wired.")

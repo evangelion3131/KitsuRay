@@ -846,16 +846,20 @@ h1 { font-size: 16px; font-weight: 650; letter-spacing: 0.2px; }
 .mini-body small { top: 26px; width: 39%; background: var(--accent-soft); }
 .theme-choice-title { font-size: 12px; font-weight: 650; }
 .theme-choice-copy { color: var(--muted); font-size: 10px; line-height: 1.3; min-height: 26px; }
-.theme-mode-row, .theme-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.theme-mode-row { margin-top: 14px; color: var(--muted); font-size: 12px; }
+.theme-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .theme-mode-control { display: inline-flex; gap: 8px; }
 .theme-mode-control label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
 .theme-mode-control input { accent-color: var(--accent); }
 .theme-mode-control input:disabled { cursor: default; }
 .theme-mode-control label:has(input:disabled) { opacity: 0.5; cursor: default; }
-.theme-actions { justify-content: flex-end; margin-top: 14px; }
-.theme-actions .toggle { padding: 8px 12px; font-size: 12px; }
-.theme-actions .toggle:disabled { opacity: 0.5; }
 .row {
   display: flex;
   align-items: center;

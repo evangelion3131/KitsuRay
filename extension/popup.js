@@ -420,6 +420,7 @@ function renderThemeChoices() {
     choice.addEventListener("click", () => {
       selectedTheme = normalizeTheme({ name, mode: definition.mode });
       updateThemeControls();
+      saveSelectedTheme();
     });
     return choice;
   });
@@ -440,32 +441,35 @@ function updateThemeControls() {
     option.disabled = !supportsMode;
     option.checked = option.value === (supportsMode ? selectedTheme.mode : THEMES[selectedTheme.name].mode);
   }
-  themeSaveBtn.disabled = selectedTheme.name === savedTheme.name && selectedTheme.mode === savedTheme.mode;
 }
 
-async function commitTheme() {
-  themeSaveBtn.disabled = true;
-  try {
-    let result = await send({ cmd: "persistTheme", theme: selectedTheme });
-    if (!result.ok && result.error === "unknown cmd") {
-      console.warn("Фоновый обработчик темы устарел; сохраняю напрямую из popup.");
-      result = { ok: true, theme: await saveTheme(selectedTheme) };
+function saveSelectedTheme() {
+  const theme = { ...selectedTheme };
+  const selectionId = ++themeSelectionId;
+  themeSaveQueue = themeSaveQueue.catch(() => {}).then(async () => {
+    try {
+      let result = await send({ cmd: "persistTheme", theme });
+      if (!result.ok && result.error === "unknown cmd") {
+        console.warn("Фоновый обработчик темы устарел; сохраняю напрямую из popup.");
+        result = { ok: true, theme: await saveTheme(theme) };
+      }
+      if (!result.ok) throw new Error(result.error || "storage unavailable");
+      savedTheme = normalizeTheme(result.theme);
+      const helperResult = await send({ cmd: "saveTheme", theme: savedTheme });
+      if (!helperResult.ok && selectionId === themeSelectionId) {
+        toast(`Оформление сохранено, но не передано helper'у: ${helperResult.error || "нет ответа"}`, { kind: "error" });
+      }
+    } catch (error) {
+      if (selectionId === themeSelectionId) {
+        selectedTheme = savedTheme;
+        updateThemeControls();
+        toast(`Не удалось сохранить оформление: ${error?.message || String(error)}`, { kind: "error" });
+      } else {
+        console.error("Не удалось сохранить выбранное оформление:", error);
+      }
     }
-    if (!result.ok) throw new Error(result.error || "storage unavailable");
-    savedTheme = normalizeTheme(result.theme);
-    selectedTheme = applyTheme(savedTheme);
-    updateThemeControls();
-    const helperResult = await send({ cmd: "saveTheme", theme: savedTheme });
-    if (helperResult.ok) {
-      toast("Оформление сохранено", { kind: "success" });
-    } else {
-      toast(`Оформление сохранено, но не передано helper'у: ${helperResult.error || "нет ответа"}`, { kind: "error" });
-    }
-  } catch (error) {
-    selectedTheme = savedTheme;
-    updateThemeControls();
-    toast(`Не удалось сохранить оформление: ${error?.message || String(error)}`, { kind: "error" });
-  }
+  });
+  return themeSaveQueue;
 }
 
 async function refreshComponentVersions() {
@@ -1752,13 +1756,9 @@ function bindEvents() {
       if (!option.checked) return;
       selectedTheme = normalizeTheme({ ...selectedTheme, mode: option.value });
       updateThemeControls();
+      saveSelectedTheme();
     });
   }
-  themeSaveBtn.addEventListener("click", commitTheme);
-  themeCancelBtn.addEventListener("click", () => {
-    selectedTheme = savedTheme;
-    updateThemeControls();
-  });
   optAutoUpdate.addEventListener("change", () => saveSetting({ autoUpdate: optAutoUpdate.checked }));
   optLanguage.addEventListener("change", async () => {
     const language = optLanguage.value;

@@ -1,5 +1,5 @@
 export const THEMES = {
-  classic: { label: "Classic", description: "Тёмное оформление по умолчанию", mode: "dark", stylesheet: "themes/classic.css" },
+  classic: { label: "Classic", description: "Тёмное оформление", mode: "dark", stylesheet: "themes/classic.css" },
   macos: { label: "System", description: "Светлая или тёмная, как в системе", mode: "system", stylesheet: "themes/macos.css" },
   "gamer-neon": { label: "Neon", description: "Тёмная с фиолетовым неоном", mode: "dark", stylesheet: "themes/gamer-neon.css" },
   anime: { label: "Pastel", description: "Пастельные градиенты и спарклы", mode: "light", stylesheet: "themes/anime.css" },
@@ -9,7 +9,7 @@ export const THEMES = {
   mono: { label: "Mono", description: "Чёрно-белый минимализм", mode: "system", stylesheet: "themes/mono.css" }
 };
 
-export const DEFAULT_THEME = { name: "classic", mode: "dark" };
+export const DEFAULT_THEME = { name: "macos", mode: "light" };
 const THEME_STORAGE_KEY = "uiTheme";
 
 async function readStoredTheme(area, label) {
