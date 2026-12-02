@@ -309,6 +309,14 @@ async function doConnect({ config, link, server, ref }) {
   const { settings } = await loadAll();
   const payload = { core: settings.core, ...(config ? { config } : { link }) };
   payload.server = server;
+  // Verify outbound traffic before replacing an existing working core session.
+  const probe = await callHelper("latency", payload, LATENCY_TIMEOUT_MS);
+  if (!probe.ok) {
+    const error = `Проверка соединения через сервер не прошла: ${probe.error || "нет ответа через туннель"}`;
+    await setState({ error });
+    return { ok: false, error };
+  }
+
   const res = await callHelper("start", payload);
   if (res.ok && res.port) {
     try {
@@ -336,12 +344,31 @@ async function doConnect({ config, link, server, ref }) {
   const { state = {} } = await chrome.storage.local.get("state");
   if (state.connected && state.socksPort) {
     let detail = `Не удалось переключить ядро/сервер; прокси оставлен включённым: ${error}`;
-    try {
-      await applyProxy(state.socksPort);
-    } catch (proxyError) {
-      detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
+    const status = await callHelper("status", {}, 4000);
+    if (status.ok) {
+      const clientConnected = typeof status.clientConnected === "boolean"
+        ? status.clientConnected
+        : status.state === "running";
+      if (clientConnected && status.port === state.socksPort) {
+        try {
+          await applyProxy(state.socksPort);
+        } catch (proxyError) {
+          detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
+        }
+        await setState({ error: detail });
+      } else {
+        await clearProxy();
+        await setState({ connected: false, socksPort: null, server: status.server || null, error });
+      }
+    } else {
+      detail += `; не удалось проверить состояние текущего соединения: ${status.error || "helper не ответил"}`;
+      try {
+        await applyProxy(state.socksPort);
+      } catch (proxyError) {
+        detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
+      }
+      await setState({ error: detail });
     }
-    await setState({ error: detail });
   } else {
     await clearProxy();
     await setState({ connected: false, socksPort: null, server: null, error });

@@ -242,6 +242,12 @@ function toast(text, { kind = "info", action = null, ms } = {}) {
   timer = setTimeout(close, ms ?? (kind === "error" ? 6500 : action ? 7000 : 3500));
 }
 
+function reportConnectionError(error, fallback) {
+  const message = error || fallback;
+  errorLine.textContent = message;
+  toast(message, { kind: "error" });
+}
+
 // ---------- данные ----------
 
 function groups() {
@@ -1182,11 +1188,13 @@ async function switchCoreAndConnect(server, ref, core) {
     if (result.ok) {
       connected = true;
       activeServer = result.server || serverMetadata(server);
+      data.selected = ref;
+      mutate(["selected"], (d) => { d.selected = ref; });
     } else {
-      errorLine.textContent = result.error || "не удалось подключиться";
+      reportConnectionError(result.error, "не удалось подключиться");
     }
   } catch (error) {
-    errorLine.textContent = error?.message || String(error);
+    reportConnectionError(error?.message || String(error), "не удалось подключиться");
   } finally {
     busy = false;
     render();
@@ -1213,9 +1221,9 @@ async function connectWithCoreSuggestion(server, ref) {
 
 async function selectServer(ref, server) {
   if (busy) return;
-  data.selected = ref;
   const same = connected && activeServer && metaKey(server) === metaKey(activeServer);
   if (!connected || same) {
+    data.selected = ref;
     render();
     mutate(["selected"], (d) => { d.selected = ref; });
     return;
@@ -1224,10 +1232,18 @@ async function selectServer(ref, server) {
   errorLine.textContent = "";
   busy = true;
   render();
-  mutate(["selected"], (d) => { d.selected = ref; });
   try {
     const res = await connectWithCoreSuggestion(server, ref);
-    if (!res.ok) errorLine.textContent = res.error || "не удалось подключиться";
+    if (res.ok) {
+      connected = true;
+      activeServer = res.server || serverMetadata(server);
+      data.selected = ref;
+      mutate(["selected"], (d) => { d.selected = ref; });
+    } else {
+      reportConnectionError(res.error, "не удалось подключиться");
+    }
+  } catch (error) {
+    reportConnectionError(error?.message || String(error), "не удалось подключиться");
   } finally {
     busy = false;
     render();
