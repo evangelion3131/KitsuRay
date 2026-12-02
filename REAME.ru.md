@@ -74,7 +74,7 @@
 
 <br>
 
-<img src="public/screenshot.png" width="720" alt="Скриншот KitsuRay">
+<img src="public/screenshot_ru.png" width="720" alt="Скриншот KitsuRay">
 
 </div>
 
