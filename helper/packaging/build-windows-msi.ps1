@@ -6,6 +6,14 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Manifest = Get-Content (Join-Path $RepoRoot "extension\manifest.json") -Raw | ConvertFrom-Json
 $Version = $Manifest.version
+$ExtensionPackage = Join-Path $RepoRoot "dist\extension"
+if (-not (Test-Path (Join-Path $ExtensionPackage "manifest.json"))) {
+    throw "Build the extension package first: npm ci && npm run build:extension"
+}
+$BuiltExtensionManifest = Get-Content (Join-Path $ExtensionPackage "manifest.json") -Raw | ConvertFrom-Json
+if ($BuiltExtensionManifest.version -ne $Version) {
+    throw "Built extension version $($BuiltExtensionManifest.version) does not match source version $Version; rebuild it."
+}
 $HostName = "com.kitsuray.helper"
 $LegacyHostName = "com.vless.eevee.helper"
 $IdDefinitions = Get-Content (Join-Path $RepoRoot "helper\extension-ids.issinc") -Raw
@@ -26,6 +34,13 @@ $OutputPath = Join-Path $OutputDir "kitsuray.v$Version.windows.x64.msi"
 New-Item -ItemType Directory -Force -Path $PayloadDir, $OutputDir | Out-Null
 
 try {
+    $GtkPrefix = "C:\msys64\mingw64"
+    $GtkBin = Join-Path $GtkPrefix "bin"
+    $Objdump = Join-Path $GtkBin "objdump.exe"
+    $SchemaCompiler = Join-Path $GtkBin "glib-compile-schemas.exe"
+    $env:PATH = "$GtkBin;$env:PATH"
+    $env:PKG_CONFIG_PATH = "$(Join-Path $GtkPrefix 'lib\pkgconfig');$(Join-Path $GtkPrefix 'share\pkgconfig')"
+
     Push-Location (Join-Path $RepoRoot "helper")
     try {
         $env:GOOS = "windows"
@@ -54,12 +69,52 @@ try {
     try {
         $env:GOOS = "windows"
         $env:GOARCH = "amd64"
+        $env:CGO_ENABLED = "1"
+        $env:CC = "gcc"
         go build -ldflags "-H=windowsgui" -o (Join-Path $PayloadDir "kitsuray-updater.exe") .
         if ($LASTEXITCODE -ne 0) { throw "Go updater build failed." }
     } finally {
         Pop-Location
-        Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+        Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED, Env:CC -ErrorAction SilentlyContinue
     }
+
+    if (-not (Test-Path $Objdump) -or -not (Test-Path $SchemaCompiler)) {
+        throw "The GTK4 runtime and development tools are required under $GtkPrefix."
+    }
+
+    $PendingDlls = [System.Collections.Generic.Queue[string]]::new()
+    $SeenDlls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($Executable in @("tray.exe", "kitsuray-updater.exe")) {
+        $Imports = & $Objdump -p (Join-Path $PayloadDir $Executable) |
+            Select-String -Pattern "DLL Name:\s*(.+)$"
+        foreach ($Import in $Imports) {
+            $PendingDlls.Enqueue($Import.Matches[0].Groups[1].Value.Trim())
+        }
+    }
+    while ($PendingDlls.Count -gt 0) {
+        $DllName = $PendingDlls.Dequeue()
+        if (-not $SeenDlls.Add($DllName)) { continue }
+        $DllPath = Join-Path $GtkBin $DllName
+        if (-not (Test-Path $DllPath)) { continue }
+        Copy-Item $DllPath (Join-Path $PayloadDir $DllName) -Force
+        $Imports = & $Objdump -p $DllPath | Select-String -Pattern "DLL Name:\s*(.+)$"
+        foreach ($Import in $Imports) {
+            $PendingDlls.Enqueue($Import.Matches[0].Groups[1].Value.Trim())
+        }
+    }
+
+    $GtkShare = Join-Path $GtkPrefix "share"
+    foreach ($RelativePath in @("gtk-4.0", "glib-2.0\schemas", "icons\Adwaita", "icons\hicolor")) {
+        $Source = Join-Path $GtkShare $RelativePath
+        if (Test-Path $Source) {
+            $Destination = Join-Path (Join-Path $PayloadDir "share") $RelativePath
+            New-Item -ItemType Directory -Force -Path (Split-Path $Destination) | Out-Null
+            Copy-Item $Source $Destination -Recurse -Force
+        }
+    }
+    $SchemaDirectory = Join-Path $PayloadDir "share\glib-2.0\schemas"
+    & $SchemaCompiler $SchemaDirectory
+    if ($LASTEXITCODE -ne 0) { throw "Compiling GTK4 GSettings schemas failed." }
 
     $XrayRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
     $XrayVersion = $XrayRelease.tag_name.TrimStart("v")
@@ -104,7 +159,7 @@ try {
         Copy-Item -Destination $PortableDir -Recurse -Force
     $PortableExtensionDir = Join-Path $PortableDir "extension"
     New-Item -ItemType Directory -Force -Path $PortableExtensionDir | Out-Null
-    Copy-Item -Path (Join-Path $RepoRoot "extension\*") `
+    Copy-Item -Path (Join-Path $ExtensionPackage "*") `
         -Destination $PortableExtensionDir -Recurse -Force
     Copy-Item (Join-Path $PayloadDir "components.json") (Join-Path $OutputDir "components-windows-x64.json")
     Compress-Archive -Path (Join-Path $PortableDir "*") `

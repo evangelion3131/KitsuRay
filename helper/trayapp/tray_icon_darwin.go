@@ -2,7 +2,7 @@
 
 package main
 
-import "github.com/getlantern/systray"
+import "github.com/energye/systray"
 
 func setTrayIcon() {
 	systray.SetIcon(icon)

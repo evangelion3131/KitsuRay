@@ -2,17 +2,13 @@
 
 ## Tray
 
-`helper/trayapp/` содержит desktop-tray application и platform-specific реализации:
+`helper/trayapp/` содержит desktop-tray application и нативную GTK4-панель управления:
 
-- Linux: GTK/Ayatana;
+- Linux: D-Bus StatusNotifierItem;
 - macOS: tray icon и LaunchDaemon integration;
 - Windows: native tray и elevated flow.
 
-Tray предоставляет три действия:
-
-- открытие менеджера обновлений;
-- окно «О программе»;
-- выход.
+Щелчок по значку сразу открывает панель без нативного меню или браузера. В панели доступны системный proxy, список серверов и измерения, менеджер обновлений, «О программе», логи и временная остановка служб. Оформление окон задаётся через `GtkCssProvider`, без libadwaita.
 
 ## Updater
 
@@ -28,7 +24,9 @@ Updater находится в отдельном Go-модуле `helper/updater
 - перезапуск worker daemon;
 - обновление распакованного browser-extension при необходимости.
 
-Updater поддерживает CLI и локальный UI server на loopback.
+Updater поддерживает CLI и GTK4-окно. Окно обращается к backend через loopback HTTP с одноразовым токеном; backend не отдаёт HTML, CSS или JavaScript.
+
+Linux-пакет объявляет GTK4 runtime dependency. Windows installer и macOS package включают нужные GTK библиотеки и ресурсы.
 
 ## Повышение прав
 

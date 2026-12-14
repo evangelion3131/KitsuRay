@@ -6,6 +6,16 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ARCH="${1:-}"
 HOST_NAME="com.kitsuray.helper"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
+EXTENSION_PACKAGE="$REPO_ROOT/dist/extension"
+if [ ! -f "$EXTENSION_PACKAGE/manifest.json" ]; then
+  echo "Build the extension package first: npm ci && npm run build:extension" >&2
+  exit 1
+fi
+BUILT_EXTENSION_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$EXTENSION_PACKAGE/manifest.json")"
+if [ "$BUILT_EXTENSION_VERSION" != "$VERSION" ]; then
+  echo "Built extension version $BUILT_EXTENSION_VERSION does not match source version $VERSION; rebuild it." >&2
+  exit 1
+fi
 ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
 EXTENSION_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
 LEGACY_EXTENSION_ID="$(sed -n 's/^#define LegacyExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
@@ -51,7 +61,7 @@ mkdir -p "$APP_DIR"
 )
 (
   cd "$REPO_ROOT/helper/updater"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build \
+  CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" go build \
     -o "$APP_DIR/kitsuray-updater" .
 )
 
@@ -149,7 +159,7 @@ Section: net
 Priority: optional
 Architecture: $ARCH
 Maintainer: KitsuRay
-Depends: libayatana-appindicator3-1
+Depends: libgtk-4-1, libayatana-appindicator3-1
 Provides: vless-eevee
 Conflicts: vless-eevee
 Replaces: vless-eevee
@@ -170,7 +180,7 @@ PORTABLE_DIR="$TMP_DIR/portable"
 mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
 mkdir -p "$PORTABLE_DIR/extension"
-cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
+cp -a "$EXTENSION_PACKAGE/." "$PORTABLE_DIR/extension/"
 cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-linux-${ARCH}.json"
 tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/kitsuray.linux.${ARCH}.portable.tar.gz" .
 echo "Created $OUTPUT"

@@ -66,7 +66,7 @@ if execute_action.get("suggested_key", {}).get("default") != "Alt+Shift+V" or \
 
 extension_sources = sorted(
     path for path in (ROOT / "extension").rglob("*")
-    if path.suffix in {".js", ".html"}
+    if path.suffix in {".js", ".jsx", ".html"}
 )
 direct_fetches = []
 for path in extension_sources:
@@ -93,6 +93,11 @@ if 'const HOST_NAME = "com.kitsuray.helper"' not in background_source or \
 
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
+popup_entry = (ROOT / "extension/popup-entry.jsx").read_text()
+if 'src="popup-entry.jsx"' not in popup_html or 'from "glisse"' not in popup_entry:
+    fail("popup must load its local React and Glisse entry")
+if "data-glisse-backdrop" not in popup_html or "createElement(Glass" not in popup_entry:
+    fail("popup glass surface must use the marked hero backdrop")
 if "shortcut-hint" not in popup_html or "Alt+Shift+V" not in popup_html:
     fail("popup must show the shortcut hint left of the settings button")
 if 'href="https://www.donationalerts.com/r/evangelion31"' not in popup_html or 'class="donation-link"' not in popup_html:
@@ -202,6 +207,9 @@ if "/opt/kitsuray/helper" not in linux_text:
 if 'cd "$REPO_ROOT/helper"\n  # Use libc/NSS DNS resolution' not in linux_text or \
         'CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" go build' not in linux_text:
     fail("Linux helper must use the system DNS resolver")
+if 'CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" go build' not in linux_text or \
+        "Depends: libgtk-4-1" not in linux_text:
+    fail("Linux tray and updater must build against GTK4 and declare its runtime")
 if 'OUTPUT="$OUTPUT_DIR/kitsuray.v${VERSION}.linux.${ARCH}.deb"' not in linux_text:
     fail("Linux package output must include its version and architecture")
 if 'OUTPUT_DIR="${2:-$REPO_ROOT/dist}"' not in linux_text:
@@ -209,16 +217,16 @@ if 'OUTPUT_DIR="${2:-$REPO_ROOT/dist}"' not in linux_text:
 if ".crx" in linux_text.lower():
     fail("Linux package must not build or bundle a CRX")
 if 'mkdir -p "$PORTABLE_DIR/extension"' not in linux_text or \
-        'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in linux_text:
-    fail("Linux portable archive must include the legacy updater compatibility extension")
+        'cp -a "$EXTENSION_PACKAGE/." "$PORTABLE_DIR/extension/"' not in linux_text:
+    fail("Linux portable archive must include the built extension package")
 if "trayapp" not in linux_text or "kitsuray-tray.desktop" not in linux_text:
     fail("Linux package is missing the tray app")
 if "/usr/share/applications/kitsuray.desktop" not in linux_text:
     fail("Linux package is missing the application launcher")
 if "Exec=/opt/kitsuray/tray -data-dir /var/lib/kitsuray" not in linux_text:
     fail("Linux application launcher is not configured to start the tray")
-if "Depends: libayatana-appindicator3-1" not in linux_text:
-    fail("Linux package is missing the tray runtime dependency")
+if "Depends: libgtk-4-1, libayatana-appindicator3-1" not in linux_text:
+    fail("Linux package is missing the GTK4 and tray runtime dependencies")
 
 postinst = (ROOT / "helper/packaging/linux/postinst").read_text()
 prerm = (ROOT / "helper/packaging/linux/prerm").read_text()
@@ -226,6 +234,8 @@ if "kitsuray-worker.service" not in postinst:
     fail("Linux post-install does not start Worker")
 if "systemctl restart kitsuray-worker.service" not in postinst:
     fail("Linux post-install does not restart an already running Worker")
+if "restart_current_tray" not in postinst or "/opt/kitsuray/tray([[:space:]]|$)" not in postinst:
+    fail("Linux package does not restart an already running tray after an upgrade")
 if "mv /var/lib/vless-eevee /var/lib/kitsuray" not in postinst:
     fail("Linux package must migrate existing worker data")
 for stale_path in (
@@ -281,6 +291,8 @@ if "LocalAppDataFolder" not in wix_text or "%LOCALAPPDATA%\\kitsuray" not in wix
     fail("Windows worker must keep writable configuration outside the install directory")
 
 mac_text = scripts[1].read_text()
+if "bundle-macos-gtk.sh" not in mac_text or 'CGO_ENABLED=1 GOOS=darwin GOARCH="$GOARCH"' not in mac_text:
+    fail("macOS package does not build and bundle the GTK4 runtime")
 if "LaunchDaemons/com.kitsuray.worker.plist" not in mac_text:
     fail("macOS package is missing LaunchDaemon")
 if "NativeMessagingHosts" not in mac_text:
@@ -296,19 +308,25 @@ if 'OUTPUT="$OUTPUT_DIR/v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' in mac_text:
 if 'OUTPUT="$OUTPUT_DIR/kitsuray.v${VERSION}.macos.${PACKAGE_ARCH}.pkg"' not in mac_text:
     fail("macOS package output must include its version and architecture")
 if 'mkdir -p "$PORTABLE_DIR/extension"' not in mac_text or \
-        'cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"' not in mac_text:
-    fail("macOS portable archive must include the legacy updater compatibility extension")
+        'cp -a "$EXTENSION_PACKAGE/." "$PORTABLE_DIR/extension/"' not in mac_text:
+    fail("macOS portable archive must include the built extension package")
 if 'chrome-extension://$EXTENSION_ID/' not in mac_text or \
         'chrome-extension://$LEGACY_EXTENSION_ID/' not in mac_text or \
         '__CURRENT_EXTENSION_ID__' not in mac_text or '__LEGACY_EXTENSION_ID__' not in mac_text:
     fail("macOS package must allow both canonical extension origins")
 
 windows_text = scripts[2].read_text()
+if '$env:CGO_ENABLED = "1"' not in windows_text or \
+        "mingw-w64-x86_64-gtk4" not in (ROOT / ".github/workflows/build-installers.yml").read_text():
+    fail("Windows GTK4 build dependencies are missing")
+if "objdump.exe" not in windows_text or 'Files Include="$(var.PayloadDir)\\*.dll"' not in \
+        (ROOT / "helper/packaging/windows/KitsuRay.wxs").read_text():
+    fail("Windows installer does not bundle the GTK4 runtime")
 if '$OutputPath = Join-Path $OutputDir "kitsuray.v$Version.windows.x64.msi"' not in windows_text:
     fail("Windows package output must include its version and architecture")
 if '$PortableExtensionDir = Join-Path $PortableDir "extension"' not in windows_text or \
-        'Join-Path $RepoRoot "extension\\*"' not in windows_text:
-    fail("Windows portable archive must include the legacy updater compatibility extension")
+        'Join-Path $ExtensionPackage "*"' not in windows_text:
+    fail("Windows portable archive must include the built extension package")
 if ".crx" in windows_text.lower():
     fail("Windows package must not build or bundle a CRX")
 if 'chrome-extension://$ExtensionId/' not in windows_text or \
@@ -430,12 +448,46 @@ if not about_icon.is_file() or "go:embed assets/about.png" not in tray_main.read
     fail("tray app is missing its embedded About window icon")
 if not tray_icon.is_file():
     fail("tray app is missing its embedded PNG icon")
+if tray_icon.read_bytes() != (ROOT / "extension/icons/icon128.png").read_bytes():
+    fail("tray app icon must match the KitsuRay extension brand icon")
+linux_tray_icon = tray_dir / "icon_linux.png"
+linux_tray_source = (tray_dir / "tray_icon_linux.go").read_text()
+if not linux_tray_icon.is_file() or "//go:embed icon_linux.png" not in linux_tray_source:
+    fail("Linux tray is missing its alpha-safe embedded icon")
+if "systray.SetIcon(linuxIcon)" not in linux_tray_source:
+    fail("Linux tray does not use its alpha-safe icon")
+if 'systray.SetIconName("/usr/share/pixmaps/kitsuray.png")' not in linux_tray_source:
+    fail("Linux tray does not publish an icon path for Cinnamon's status applet")
+linux_systray_source = (tray_dir / "vendor/github.com/energye/systray/systray_unix.go").read_text()
+if "func SetIconName(iconName string)" not in linux_systray_source or \
+        '"IconName": {' not in linux_systray_source or \
+        "Value:    t.iconName" not in linux_systray_source:
+    fail("Linux StatusNotifier item does not expose its configured icon name")
+if "statusNotifierItemRegistered(conn)" not in linux_systray_source:
+    fail("Linux tray does not re-register its icon when the panel watcher drops it")
+linux_deb_builder = (ROOT / "helper/packaging/build-linux-deb.sh").read_text()
+if 'extension/icons/icon128.png" "$PACKAGE_ROOT/usr/share/pixmaps/kitsuray.png"' not in linux_deb_builder:
+    fail("Linux package does not install the tray icon at the path advertised to Cinnamon")
 if not windows_icon.is_file() or windows_icon.read_bytes()[2:4] != b"\x01\x00":
     fail("tray app is missing a valid Windows ICO icon")
 tray_text = tray_main.read_text()
-for menu_item in ("Update Manager", "About Project", "Logs", "Exit", "О проекте", "Логи", "Выход"):
-    if menu_item not in tray_text:
-        fail(f"tray menu is missing {menu_item}")
+if "systray.AddMenuItem(" in tray_text:
+    fail("tray app still uses a native menu instead of opening the dashboard")
+if "SetOnClick(" not in tray_text or "requestOpenDashboard(dashboardURL)" not in tray_text:
+    fail("tray icon does not open the dashboard directly on click")
+dashboard_text = (tray_dir / "dashboard_gtk.go").read_text()
+for dashboard_action in ("Update manager", "About", "Logs", "Exit all services"):
+    if dashboard_action not in dashboard_text:
+        fail(f"tray dashboard is missing {dashboard_action}")
+dashboard_position_text = (tray_dir / "dashboard_position.go").read_text()
+if "const dashboardContentWidth = 357" not in dashboard_position_text or \
+        "const dashboardContentHeight = 603" not in dashboard_position_text or \
+        "SetDefaultSize(dashboardContentWidth, dashboardContentHeight)" not in dashboard_text:
+    fail("tray dashboard does not define its reference-matched GTK window size")
+if any((tray_dir / name).exists() for name in ("dashboard.html", "dashboard.css", "dashboard.js")):
+    fail("tray dashboard still ships browser UI assets")
+if "github.com/diamondburned/gotk4/pkg" not in (tray_dir / "go.mod").read_text():
+    fail("tray dashboard is missing its GTK4 binding")
 for removed_menu_item in ("Проверить обновления", "Указать папку расширения"):
     if removed_menu_item in tray_text:
         fail(f"tray still contains removed menu item {removed_menu_item}")
@@ -448,18 +500,17 @@ for obsolete in (
 ):
     if obsolete in tray_text:
         fail(f"tray still contains direct update behavior: {obsolete}")
-updater_ui = ROOT / "helper/updater/ui/index.html"
-if not updater_ui.is_file():
-    fail("updater UI page is missing")
-updater_ui_text = updater_ui.read_text()
-if "prefers-color-scheme" not in updater_ui_text or store_url not in updater_ui_text:
-    fail("updater UI is missing theme or Chrome Web Store guidance")
-if "extension-dir" in updater_ui_text or "chrome://extensions" in updater_ui_text:
-    fail("updater UI still contains manual unpacked-extension update controls")
-if "https://" not in updater_ui_text or "http://" in updater_ui_text:
-    fail("updater UI must link only to the Chrome Web Store and load no remote resources")
+updater_ui_source = (ROOT / "helper/updater/ui_gtk.go").read_text()
+if "gtk.NewApplication(" not in updater_ui_source or "gtk.NewApplicationWindow(" not in updater_ui_source:
+    fail("updater UI is not implemented with native GTK4 widgets")
+if store_url not in updater_ui_source:
+    fail("updater UI is missing its Chrome Web Store link")
+if "github.com/diamondburned/gotk4/pkg" not in (ROOT / "helper/updater/go.mod").read_text():
+    fail("updater is missing its GTK4 binding")
+if (ROOT / "helper/updater/ui/index.html").exists() or (ROOT / "helper/updater/ui_page.go").exists():
+    fail("updater still ships browser UI assets")
 updater_ui_source = (ROOT / "helper/updater/ui.go").read_text()
-for endpoint in ("/api/status", "/api/check", "/api/apply", "/api/events", "/api/heartbeat"):
+for endpoint in ("/api/status", "/api/check", "/api/apply", "/api/events", "/api/heartbeat", "/api/focus"):
     if endpoint not in updater_ui_source:
         fail(f"updater UI API is missing {endpoint}")
 if "/api/settings" in updater_ui_source or "/api/pick-folder" in updater_ui_source:
@@ -468,8 +519,8 @@ updater_ui_source = (ROOT / "helper/updater/ui.go").read_text()
 if 'flags.String("extension-dir"' not in updater_ui_source or "is ignored" not in updater_ui_source:
     fail("updater UI must warn that the deprecated --extension-dir flag is ignored")
 if 'components["extension"] = extension_version' not in workflow or \
-        'extension_version = json.loads(Path("extension/manifest.json").read_text())["version"]' not in workflow:
-    fail("release manifest must include the extension version from extension/manifest.json")
+        'extension_version = json.loads(Path("dist/extension/manifest.json").read_text())["version"]' not in workflow:
+    fail("release manifest must include the extension version from the built package")
 if "kitsuray.extension.zip" not in workflow:
     fail("CI must continue producing the Chrome Web Store upload ZIP")
 if not manifest.get("key") or 'manifest.pop("key"' in workflow or "manifest.pop('key'" in workflow:

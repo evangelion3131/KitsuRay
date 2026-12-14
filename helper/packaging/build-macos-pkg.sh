@@ -7,6 +7,16 @@ ARCH="${1:-}"
 HOST_NAME="com.kitsuray.helper"
 LEGACY_HOST_NAME="com.vless.eevee.helper"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/extension/manifest.json")"
+EXTENSION_PACKAGE="$REPO_ROOT/dist/extension"
+if [ ! -f "$EXTENSION_PACKAGE/manifest.json" ]; then
+  echo "Build the extension package first: npm ci && npm run build:extension" >&2
+  exit 1
+fi
+BUILT_EXTENSION_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$EXTENSION_PACKAGE/manifest.json")"
+if [ "$BUILT_EXTENSION_VERSION" != "$VERSION" ]; then
+  echo "Built extension version $BUILT_EXTENSION_VERSION does not match source version $VERSION; rebuild it." >&2
+  exit 1
+fi
 ID_DEFINITIONS="$REPO_ROOT/helper/extension-ids.issinc"
 EXTENSION_ID="$(sed -n 's/^#define CurrentExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
 LEGACY_EXTENSION_ID="$(sed -n 's/^#define LegacyExtensionId "\([^"]*\)"/\1/p' "$ID_DEFINITIONS")"
@@ -186,9 +196,10 @@ iconutil -c icns -o "$TRAY_APP/Contents/Resources/KitsuRay.icns" "$ICONSET_DIR"
 )
 (
   cd "$REPO_ROOT/helper/updater"
-  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build \
+  CGO_ENABLED=1 GOOS=darwin GOARCH="$GOARCH" CC="clang -arch $CLANG_ARCH" go build \
     -o "$APP_DIR/kitsuray-updater" .
 )
+bash "$SCRIPT_DIR/bundle-macos-gtk.sh" "$APP_DIR" "$TRAY_APP"
 cat > "$TRAY_APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -232,6 +243,8 @@ python3 "$SCRIPT_DIR/download-cores.py" darwin "$GOARCH" "$APP_DIR" \
 chmod 755 "$APP_DIR/helper" "$APP_DIR/kitsuray-updater" "$APP_DIR/xray" "$APP_DIR/sing-box" "$APP_DIR/mihomo"
 codesign --force --sign - "$APP_DIR/helper"
 codesign --force --sign - "$APP_DIR/kitsuray-updater"
+find "$APP_DIR/lib" "$TRAY_APP/Contents/Frameworks" -type f -name '*.dylib' \
+  -exec codesign --force --sign - {} \;
 codesign --force --sign - "$APP_DIR/xray"
 codesign --force --sign - "$APP_DIR/sing-box"
 codesign --force --sign - "$APP_DIR/mihomo"
@@ -263,7 +276,7 @@ PORTABLE_DIR="$TMP_DIR/portable"
 mkdir -p "$PORTABLE_DIR"
 cp -a "$APP_DIR/." "$PORTABLE_DIR/"
 mkdir -p "$PORTABLE_DIR/extension"
-cp -a "$REPO_ROOT/extension/." "$PORTABLE_DIR/extension/"
+cp -a "$EXTENSION_PACKAGE/." "$PORTABLE_DIR/extension/"
 cp "$APP_DIR/components.json" "$OUTPUT_DIR/components-macos-${GOARCH}.json"
 tar -C "$PORTABLE_DIR" -czf "$OUTPUT_DIR/kitsuray.macos.${PORTABLE_ARCH}.portable.tar.gz" .
 pkgbuild \

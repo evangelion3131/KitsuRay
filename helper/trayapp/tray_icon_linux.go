@@ -2,8 +2,16 @@
 
 package main
 
-import "github.com/getlantern/systray"
+import (
+	_ "embed"
+
+	"github.com/energye/systray"
+)
+
+//go:embed icon_linux.png
+var linuxIcon []byte
 
 func setTrayIcon() {
-	systray.SetIcon(icon)
+	systray.SetIcon(linuxIcon)
+	systray.SetIconName("/usr/share/pixmaps/kitsuray.png")
 }

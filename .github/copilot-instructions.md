@@ -66,10 +66,10 @@ GOOS=darwin GOARCH=arm64 go build -o install/helper .
 GOOS=windows GOARCH=amd64 go build -ldflags -H=windowsgui -o install/helper.exe .
 ```
 
-Linux tray builds additionally require GCC, GTK 3, and Ayatana AppIndicator development libraries:
+Linux tray and updater builds additionally require GCC, GTK4, and Ayatana AppIndicator development libraries:
 
 ```bash
-sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev
+sudo apt-get install -y libgtk-4-dev libayatana-appindicator3-dev
 ```
 
 Optional real-core integration test (Linux amd64/arm64, downloads cores):

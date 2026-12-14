@@ -8,10 +8,10 @@
 
 # KitsuRay
 
-**A private proxy for your browser only**
+**A private proxy for your browser or entire system**
 
 A lightweight proxy client for Chrome, Brave, and Chromium.<br>
-Connect to your proxy servers from the browser without affecting other apps.
+Connect to your proxy servers from Chromium, or route all desktop traffic through the system proxy mode.
 
 <br>
 
@@ -42,7 +42,7 @@ Connect to your proxy servers from the browser without affecting other apps.
 
 ## About
 
-`KitsuRay` routes browser traffic through your chosen proxy server. Other applications keep using the regular system connection.
+`KitsuRay` routes browser traffic through your chosen proxy server. The optional **System proxy** switch can also route traffic from other desktop applications through the active core on Windows, macOS, and Linux.
 
 **Quick start:** add a subscription link → choose a server → click **Connect**.
 
@@ -59,7 +59,7 @@ Connect to your proxy servers from the browser without affecting other apps.
 | DNS/WebRTC leak protection | Limits browser DNS prefetch and direct WebRTC UDP while connected |
 | Fail-closed | If the Helper disconnects, the browser does not silently switch to a direct connection |
 | Background operation | Worker runs in the background; no app window needs to stay open |
-| System tray | Update Manager, About Project, Logs, and Exit |
+| System tray | Dashboard, Update Manager, About Project, Logs, and Exit |
 
 ## Installation
 
@@ -117,13 +117,14 @@ Supported subscription links include VLESS, VMess, Trojan, Shadowsocks (`ss://`,
 
 Core support differs:
 
-| Core | Notes |
-|---|---|
-| Xray | VLESS, VMess, Trojan, Shadowsocks, SOCKS5, HTTP(S), and Xray JSON profiles |
-| sing-box | Supported links except ShadowsocksR; VLESS XHTTP is available in the Hiddify fork |
-| Mihomo | Supported links including ShadowsocksR; converts supported Xray JSON profiles |
+| Format | Xray | sing-box | Mihomo |
+|---|---|---|---|
+| VLESS, VMess, Trojan, Shadowsocks, SOCKS5, HTTP(S) links | Yes | Yes | Yes |
+| ShadowsocksR links | No | No | Yes |
+| Hysteria/Hysteria2, TUIC, AnyTLS links | No | Yes | Yes |
+| Xray JSON profiles | Uses the profile with its local inbound adapted | Converts supported VLESS and Hysteria v2 outbounds | Converts supported VLESS and Hysteria v1/v2 outbounds |
 
-Transports and optional parameters vary by core. Unsupported configurations are explicitly rejected.
+Xray JSON profiles can contain other outbounds that only Xray can run. XHTTP support in sing-box is provided by the Hiddify fork. Transports and optional parameters vary by core; unsupported configurations are explicitly rejected.
 
 ### DNS and WebRTC protection
 
@@ -187,7 +188,7 @@ No. The Worker runs in the background as an operating-system service.
 - Requires Chrome/Chromium 116 or later.
 - Does not automatically select the fastest server.
 - Malformed or unknown subscription entries are skipped.
-- Xray JSON profiles may contain protocols supported only by Xray.
+- Xray JSON profiles may contain outbounds that cannot be converted to sing-box or Mihomo; those profiles require Xray.
 - sing-box does not support ShadowsocksR; use Mihomo for those links.
 - Website bypass rules connect directly; protection does not cover system traffic.
 - DNS/WebRTC protection reduces leak risks but cannot guarantee protection in every website/browser scenario.
@@ -221,7 +222,7 @@ KitsuRay/
 
 ### Build the Worker
 
-Requires [Go 1.21+](https://go.dev/dl/). The tray app uses `github.com/getlantern/systray`; Linux builds also need GCC, GTK 3, and Ayatana AppIndicator development packages.
+Requires [Go 1.21+](https://go.dev/dl/). The tray dashboard and updater use GTK4 through `gotk4`; Linux builds need GCC, GTK4 development files, and Ayatana AppIndicator development packages.
 
 ```bash
 cd helper

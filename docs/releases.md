@@ -13,7 +13,7 @@ Workflow `.github/workflows/build-installers.yml` запускается:
 
 ## Процесс релиза
 
-Publish-job создаёт portable archives, extension ZIP, `manifest.json` и `checksums.txt`, затем публикует релиз через GitHub CLI.
+Workflow собирает React/Glisse popup в `dist/extension`, затем создаёт portable archives, extension ZIP, `manifest.json` и `checksums.txt` из собранного пакета и публикует релиз через GitHub CLI.
 
 Тексты release notes генерируются внутри workflow. Перед выпуском необходимо проверить соответствие тега и версии helper:
 

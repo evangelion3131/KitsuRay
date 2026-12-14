@@ -117,6 +117,8 @@ type uiApplication struct {
 	options          operationOptions
 	expectedHost     string
 	token            string
+	language         string
+	theme            updaterUITheme
 	heartbeatTimeout time.Duration
 	monitorInterval  time.Duration
 	runner           func(context.Context, operationOptions) (UpdateResult, int, error)
@@ -126,6 +128,8 @@ type uiApplication struct {
 	busy             bool
 	applying         bool
 	lastHeartbeat    time.Time
+	focusWindow      func()
+	closeWindow      func()
 }
 
 func newUIApplication(options operationOptions, host, token string) *uiApplication {
@@ -139,6 +143,33 @@ func newUIApplication(options operationOptions, host, token string) *uiApplicati
 		folderPicker:     showDirectoryPicker,
 		events:           newUIEventHub(),
 		lastHeartbeat:    time.Now(),
+		language:         "en",
+		theme:            updaterUITheme{Name: "classic", Mode: "dark"},
+	}
+}
+
+func (application *uiApplication) setWindowCallbacks(focus, close func()) {
+	application.mu.Lock()
+	application.focusWindow = focus
+	application.closeWindow = close
+	application.mu.Unlock()
+}
+
+func (application *uiApplication) focusWindowIfOpen() {
+	application.mu.Lock()
+	focus := application.focusWindow
+	application.mu.Unlock()
+	if focus != nil {
+		focus()
+	}
+}
+
+func (application *uiApplication) closeWindowIfOpen() {
+	application.mu.Lock()
+	closeWindow := application.closeWindow
+	application.mu.Unlock()
+	if closeWindow != nil {
+		closeWindow()
 	}
 }
 
@@ -150,6 +181,9 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	releaseURL := flags.String("release-url", "", "base URL for release files (HTTPS or loopback HTTP)")
 	dataDir := flags.String("data-dir", "", "worker data directory used when restarting it")
 	configDir := flags.String("config-dir", "", "updater settings, log, and lock directory")
+	language := flags.String("language", "en", "UI language (en or ru)")
+	themeName := flags.String("theme", "classic", "UI theme")
+	themeMode := flags.String("theme-mode", "dark", "UI theme mode")
 	if err := flags.Parse(arguments); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
@@ -212,12 +246,25 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 		UseUnpackedExtension: config.UseUnpackedExtension,
 		UnpackedExtensionDir: config.UnpackedExtensionDir,
 	}
+	theme := updaterUITheme{Name: *themeName, Mode: *themeMode}
+	if *language != "en" && *language != "ru" {
+		fmt.Fprintln(stderr, "unsupported UI language")
+		return exitInstall
+	}
+	if !validUpdaterTheme(theme) {
+		fmt.Fprintln(stderr, "unsupported UI theme")
+		return exitInstall
+	}
 	lockPath := filepath.Join(resolvedConfigDir, uiLockFileName)
 	if existingURL, found, err := findExistingUI(lockPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInstall
 	} else if found {
-		return writeUIURL(stdout, existingURL)
+		if err := activateExistingUI(existingURL); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitInstall
+		}
+		return writeUIReady(stdout)
 	}
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -239,7 +286,11 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 		if os.IsExist(err) {
 			existingURL, found, lookupErr := findExistingUI(lockPath)
 			if lookupErr == nil && found {
-				return writeUIURL(stdout, existingURL)
+				if err := activateExistingUI(existingURL); err != nil {
+					fmt.Fprintln(stderr, err)
+					return exitInstall
+				}
+				return writeUIReady(stdout)
 			}
 		}
 		fmt.Fprintln(stderr, fmt.Errorf("create updater UI lock: %w", err))
@@ -261,6 +312,8 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	defer removeUIInstanceLock(lockPath, record)
 
 	application := newUIApplication(options, host, token)
+	application.language = *language
+	application.theme = theme
 	server := &http.Server{
 		Handler:           application,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -272,35 +325,59 @@ func runUICommand(arguments []string, stdout, stderr *os.File) int {
 	shutdownDone := make(chan struct{})
 	stopMonitor := make(chan struct{})
 	go application.monitor(server, shutdownDone, stopMonitor)
-	address := "http://" + host + "/?t=" + url.QueryEscape(token)
-	if code := writeUIURL(stdout, address); code != exitOK {
+	if err := runGTKUpdaterUI(application, host, token, *language, theme, stdout); err != nil {
+		fmt.Fprintln(stderr, err)
 		shutdownUI(server)
 		close(stopMonitor)
 		<-shutdownDone
-		return code
+		return exitInstall
 	}
-	exitCode := exitOK
+	shutdownUI(server)
+	close(stopMonitor)
+	<-shutdownDone
 	select {
-	case <-shutdownDone:
 	case serveErr := <-serveDone:
 		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			fmt.Fprintln(stderr, serveErr)
-			exitCode = exitInstall
+			return exitInstall
 		}
-		shutdownUI(server)
-		close(stopMonitor)
-		<-shutdownDone
+	default:
 	}
-	return exitCode
+	return exitOK
 }
 
-func writeUIURL(stdout *os.File, address string) int {
+func writeUIReady(stdout *os.File) int {
 	if err := json.NewEncoder(stdout).Encode(struct {
-		URL string `json:"url"`
-	}{URL: address}); err != nil {
+		Ready bool `json:"ready"`
+	}{Ready: true}); err != nil {
 		return exitInstall
 	}
 	return exitOK
+}
+
+func activateExistingUI(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme != "http" || parsed.Path != "/" ||
+		parsed.User != nil || parsed.Hostname() != "127.0.0.1" ||
+		parsed.Query().Get("t") == "" {
+		return fmt.Errorf("existing updater instance returned an invalid local address")
+	}
+	request, err := http.NewRequest(http.MethodPost, "http://"+parsed.Host+"/api/focus", nil)
+	if err != nil {
+		return err
+	}
+	token := parsed.Query().Get("t")
+	request.Header.Set(uiTokenHeader, token)
+	request.Header.Set("Origin", "http://"+parsed.Host)
+	response, err := (&http.Client{Timeout: time.Second}).Do(request)
+	if err != nil {
+		return fmt.Errorf("activate existing updater window: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("activate existing updater window: HTTP %d", response.StatusCode)
+	}
+	return nil
 }
 
 func newUIToken() (string, error) {
@@ -410,6 +487,7 @@ func (application *uiApplication) monitor(server *http.Server, done chan<- struc
 			applying := application.applying
 			application.mu.Unlock()
 			if idle && !applying {
+				application.closeWindowIfOpen()
 				shutdownUI(server)
 				return
 			}
@@ -430,35 +508,6 @@ func (application *uiApplication) ServeHTTP(writer http.ResponseWriter, request 
 		http.Error(writer, "forbidden host", http.StatusForbidden)
 		return
 	}
-	if request.URL.Path == "/favicon.ico" {
-		if request.Method != http.MethodGet && request.Method != http.MethodHead {
-			methodNotAllowed(writer)
-			return
-		}
-		writer.Header().Set("Content-Type", "image/png")
-		writer.Header().Set("Cache-Control", "public, max-age=86400")
-		writer.WriteHeader(http.StatusOK)
-		if request.Method == http.MethodGet {
-			_, _ = writer.Write(updaterUIFavicon)
-		}
-		return
-	}
-	if request.URL.Path == "/" {
-		if request.Method != http.MethodGet {
-			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if subtle.ConstantTimeCompare([]byte(request.URL.Query().Get("t")), []byte(application.token)) != 1 {
-			http.Error(writer, "forbidden", http.StatusForbidden)
-			return
-		}
-		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		writer.Header().Set("Cache-Control", "no-store")
-		writer.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		writer.WriteHeader(http.StatusOK)
-		_, _ = writer.Write(updaterUIPage)
-		return
-	}
 	if !strings.HasPrefix(request.URL.Path, "/api/") {
 		http.NotFound(writer, request)
 		return
@@ -473,6 +522,13 @@ func (application *uiApplication) ServeHTTP(writer http.ResponseWriter, request 
 			return
 		}
 		writer.WriteHeader(http.StatusNoContent)
+	case "/api/focus":
+		if request.Method != http.MethodPost {
+			methodNotAllowed(writer)
+			return
+		}
+		application.focusWindowIfOpen()
+		writeJSONResponse(writer, http.StatusOK, map[string]bool{"ok": true})
 	case "/api/status":
 		if request.Method != http.MethodGet {
 			methodNotAllowed(writer)

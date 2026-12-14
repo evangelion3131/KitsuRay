@@ -25,6 +25,57 @@ stop_legacy_processes() {
     fi
 }
 
+restart_current_tray() {
+    command -v pgrep >/dev/null 2>&1 || return 0
+    tray_pid="$(pgrep -f '^/opt/kitsuray/tray([[:space:]]|$)' | head -n 1 || true)"
+    [ -n "$tray_pid" ] || return 0
+    env_file="/proc/$tray_pid/environ"
+    [ -r "$env_file" ] || return 0
+
+    tray_env() {
+        tr '\000' '\n' < "$env_file" | sed -n "s/^$1=//p" | head -n 1
+    }
+
+    tray_uid="$(stat -c %u "/proc/$tray_pid" 2>/dev/null || true)"
+    tray_user="$(id -nu "$tray_uid" 2>/dev/null || true)"
+    tray_home="$(getent passwd "$tray_uid" | cut -d: -f6)"
+    tray_runtime="$(tray_env XDG_RUNTIME_DIR)"
+    tray_bus="$(tray_env DBUS_SESSION_BUS_ADDRESS)"
+    tray_display="$(tray_env DISPLAY)"
+    tray_wayland="$(tray_env WAYLAND_DISPLAY)"
+    [ -n "$tray_user" ] && [ -n "$tray_home" ] &&
+        [ -n "$tray_runtime" ] && [ -S "$tray_runtime/bus" ] &&
+        [ -n "$tray_bus" ] &&
+        { [ -n "$tray_display" ] || [ -n "$tray_wayland" ]; } ||
+        return 0
+    command -v runuser >/dev/null 2>&1 || return 0
+
+    tray_xauthority="$(tray_env XAUTHORITY)"
+    tray_desktop="$(tray_env XDG_CURRENT_DESKTOP)"
+    tray_session_type="$(tray_env XDG_SESSION_TYPE)"
+    tray_language="$(tray_env LANG)"
+    kill -TERM "$tray_pid" 2>/dev/null || true
+    attempt=0
+    while kill -0 "$tray_pid" 2>/dev/null && [ "$attempt" -lt 50 ]; do
+        sleep 0.1
+        attempt=$((attempt + 1))
+    done
+    kill -0 "$tray_pid" 2>/dev/null && return 0
+
+    runuser -u "$tray_user" -- env \
+        HOME="$tray_home" \
+        XDG_RUNTIME_DIR="$tray_runtime" \
+        DBUS_SESSION_BUS_ADDRESS="$tray_bus" \
+        DISPLAY="$tray_display" \
+        WAYLAND_DISPLAY="$tray_wayland" \
+        XAUTHORITY="$tray_xauthority" \
+        XDG_CURRENT_DESKTOP="$tray_desktop" \
+        XDG_SESSION_TYPE="$tray_session_type" \
+        LANG="$tray_language" \
+        /opt/kitsuray/tray -data-dir /var/lib/kitsuray \
+        </dev/null >/dev/null 2>&1 &
+}
+
 remove_legacy_installation() {
     systemctl disable --now vless-eevee-worker.service >/dev/null 2>&1 || true
     rm -f \
@@ -81,6 +132,7 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload
     systemctl enable kitsuray-worker.service
     systemctl restart kitsuray-worker.service
+    restart_current_tray
 
     install_uid="${PKEXEC_UID:-}"
     if [ -z "$install_uid" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then

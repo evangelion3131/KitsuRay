@@ -101,6 +101,8 @@ func validUITheme(name, mode string) bool {
 		return mode == "dark"
 	case "anime":
 		return mode == "light"
+	case "midnight", "aurora", "sunset":
+		return mode == "dark"
 	default:
 		return false
 	}

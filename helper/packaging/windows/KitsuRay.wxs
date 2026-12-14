@@ -82,6 +82,8 @@
       <Component Id="GeoSite" Guid="*">
         <File Source="$(var.PayloadDir)\geosite.dat" KeyPath="yes" />
       </Component>
+      <Files Include="$(var.PayloadDir)\*.dll" />
+      <Files Include="$(var.PayloadDir)\share\**" />
     </ComponentGroup>
 
     <Component Id="NativeMessagingRegistration" Directory="INSTALLFOLDER" Guid="*">

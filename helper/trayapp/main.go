@@ -17,7 +17,7 @@ import (
 
 	_ "embed"
 
-	"github.com/getlantern/systray"
+	"github.com/energye/systray"
 )
 
 //go:embed icon.png
@@ -33,8 +33,8 @@ var appVersion = "0.0.0"
 
 const aboutWindowSize = "450,545"
 const managerWindowSize = "980,760"
+const dashboardWindowSize = "360,629"
 
-var trayMenuLabels = [...]string{"Update Manager", "About Project", "Logs", "Exit"}
 var trayLanguage atomic.Bool
 
 var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype html>
@@ -126,6 +126,14 @@ var aboutPageTemplate = template.Must(template.New("about").Parse(`<!doctype htm
 </html>`))
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == gtkWindowArgument {
+		if err := runGTKWindow(os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	acquired, err := acquireInstance()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -142,84 +150,50 @@ func main() {
 		os.Exit(1)
 	}
 	trayLanguage.Store(language == "ru")
-	labels := trayMenuLabelsForLanguage(language)
-	tooltips := trayTooltipsForLanguage(language)
 	dataDir := parseDataDir(os.Args[1:])
+	if dataDir == "" {
+		dataDir, err = resolvedConfigDirectory()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return
+		}
+	}
+	dashboardURL, controller, closeDashboard, err := startDashboardServer(dataDir, systray.Quit, func(action string) error {
+		switch action {
+		case "manager":
+			return showManagerWindow(dataDir)
+		case "about":
+			return showAboutWindow()
+		case "logs":
+			return showLogsFolder(dataDir)
+		default:
+			return fmt.Errorf("unknown dashboard action %q", action)
+		}
+	})
+	if err != nil {
+		setErrorTooltip(err)
+	} else {
+		defer closeDashboard()
+	}
 	systray.Run(func() {
 		setTrayIcon()
-		systray.SetTooltip("KitsuRay")
-		managerItem := systray.AddMenuItem(labels[0], tooltips[0])
-		aboutItem := systray.AddMenuItem(labels[1], tooltips[1])
-		logsItem := systray.AddMenuItem(labels[2], tooltips[2])
-		exitItem := systray.AddMenuItem(labels[3], tooltips[3])
-		go refreshTrayLanguage(managerItem, aboutItem, logsItem, exitItem)
-		go func() {
-			for {
-				select {
-				case <-managerItem.ClickedCh:
-					go func() {
-						if err := showManagerWindow(dataDir); err != nil {
-							setErrorTooltip(err)
-						}
-					}()
-				case <-aboutItem.ClickedCh:
-					go func() {
-						if err := showAboutWindow(); err != nil {
-							setErrorTooltip(err)
-						}
-					}()
-				case <-logsItem.ClickedCh:
-					go func() {
-						if err := showLogsFolder(dataDir); err != nil {
-							setErrorTooltip(err)
-						}
-					}()
-				case <-exitItem.ClickedCh:
-					systray.Quit()
-					return
+		if trayLanguage.Load() {
+			systray.SetTooltip("KitsuRay — панель управления")
+		} else {
+			systray.SetTooltip("KitsuRay dashboard")
+		}
+		if dashboardURL == "" {
+			return
+		}
+		systray.SetOnClick(func(systray.IMenu) {
+			go func() {
+				if err := controller.requestOpenDashboard(dashboardURL); err != nil {
+					setErrorTooltip(err)
 				}
-			}
-		}()
+			}()
+		})
+		systray.SetOnRClick(func(systray.IMenu) {})
 	}, func() {})
-}
-
-func refreshTrayLanguage(managerItem, aboutItem, logsItem, exitItem *systray.MenuItem) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	lastError := ""
-	for range ticker.C {
-		language, err := readUILanguagePreference()
-		if err != nil {
-			if err.Error() != lastError {
-				setErrorTooltip(err)
-				lastError = err.Error()
-			}
-			continue
-		}
-		if (language == "ru") == trayLanguage.Load() {
-			continue
-		}
-		trayLanguage.Store(language == "ru")
-		labels := trayMenuLabelsForLanguage(language)
-		managerItem.SetTitle(labels[0])
-		aboutItem.SetTitle(labels[1])
-		logsItem.SetTitle(labels[2])
-		exitItem.SetTitle(labels[3])
-	}
-}
-
-func trayMenuLabelsForLanguage(language string) [4]string {
-	if language == "ru" {
-		return [4]string{"Менеджер обновлений", "О проекте", "Логи", "Выход"}
-	}
-	return trayMenuLabels
-}
-
-func trayTooltipsForLanguage(language string) [4]string {
-	if language == "ru" {
-		return [4]string{"Открыть менеджер обновлений", "Информация о KitsuRay", "Открыть папку с логами ядра", "Закрыть значок в трее"}
-	}
-	return [4]string{"Open the update manager", "About KitsuRay", "Open the core logs folder", "Quit the tray app"}
 }
 
 func coreLogsDirectory(dataDir string) (string, error) {
@@ -267,18 +241,6 @@ func parseDataDir(args []string) string {
 }
 
 func showAboutWindow() error {
-	cacheDir, err := os.UserCacheDir()
-	if err != nil {
-		return fmt.Errorf("получение каталога окна «О проекте»: %w", err)
-	}
-	aboutDir := filepath.Join(cacheDir, "kitsuray", "about")
-	if err := os.MkdirAll(aboutDir, 0700); err != nil {
-		return fmt.Errorf("создание каталога окна «О проекте»: %w", err)
-	}
-	iconPath := filepath.Join(aboutDir, "about.png")
-	if err := os.WriteFile(iconPath, aboutImage, 0600); err != nil {
-		return fmt.Errorf("сохранение иконки окна «О проекте»: %w", err)
-	}
 	theme, err := readUIThemePreference()
 	if err != nil {
 		return fmt.Errorf("чтение оформления окна «О проекте»: %w", err)
@@ -287,15 +249,7 @@ func showAboutWindow() error {
 	if err != nil {
 		return fmt.Errorf("чтение языка окна «О проекте»: %w", err)
 	}
-	page, err := renderAboutPageWithLanguage(appVersion, "about.png", theme, language)
-	if err != nil {
-		return fmt.Errorf("подготовка окна «О проекте»: %w", err)
-	}
-	pagePath := filepath.Join(aboutDir, "index.html")
-	if err := os.WriteFile(pagePath, page, 0600); err != nil {
-		return fmt.Errorf("сохранение страницы окна «О проекте»: %w", err)
-	}
-	if err := openAppWindow(fileURL(pagePath), pagePath, aboutWindowSize); err != nil {
+	if err := launchGTKWindow(gtkWindowLaunch{Mode: "about", Theme: theme, Language: language}); err != nil {
 		return fmt.Errorf("открытие окна «О проекте»: %w", err)
 	}
 	return nil
@@ -426,6 +380,11 @@ func updaterInstallDirectory(executableDirectory string) string {
 	return executableDirectory
 }
 
+type updaterUIReady struct {
+	Ready bool   `json:"ready"`
+	Error string `json:"error,omitempty"`
+}
+
 type updaterUIURL struct {
 	URL string `json:"url"`
 }
@@ -448,9 +407,20 @@ func showManagerWindow(dataDir string) error {
 	if err != nil {
 		return fmt.Errorf("не удалось определить пользовательский каталог конфигурации: %w", err)
 	}
+	theme, err := readUIThemePreference()
+	if err != nil {
+		return fmt.Errorf("чтение оформления менеджера обновлений: %w", err)
+	}
+	language, err := readUILanguagePreference()
+	if err != nil {
+		return fmt.Errorf("чтение языка менеджера обновлений: %w", err)
+	}
 	arguments := []string{
 		"ui", "--dir", applicationDirectory,
 		"--config-dir", configDir,
+		"--language", language,
+		"--theme", theme.Name,
+		"--theme-mode", theme.Mode,
 	}
 	if dataDir != "" {
 		arguments = append(arguments, "--data-dir", dataDir)
@@ -465,8 +435,8 @@ func showManagerWindow(dataDir string) error {
 		return fmt.Errorf("запуск менеджера обновлений: %w", err)
 	}
 	type uiReadResult struct {
-		address string
-		err     error
+		ready updaterUIReady
+		err   error
 	}
 	lineResult := make(chan uiReadResult, 1)
 	go func() {
@@ -475,10 +445,13 @@ func showManagerWindow(dataDir string) error {
 			lineResult <- uiReadResult{err: readErr}
 			return
 		}
-		address, parseErr := parseUpdaterUIURL([]byte(line))
-		lineResult <- uiReadResult{address: address, err: parseErr}
+		var ready updaterUIReady
+		parseErr := json.Unmarshal([]byte(line), &ready)
+		if parseErr == nil && !ready.Ready {
+			parseErr = fmt.Errorf("updater did not start its GTK window: %s", ready.Error)
+		}
+		lineResult <- uiReadResult{ready: ready, err: parseErr}
 	}()
-	var managerURL string
 	select {
 	case result := <-lineResult:
 		if result.err != nil {
@@ -488,7 +461,6 @@ func showManagerWindow(dataDir string) error {
 			}
 			return fmt.Errorf("updater ui: %w", result.err)
 		}
-		managerURL = result.address
 	case <-time.After(15 * time.Second):
 		_ = command.Process.Kill()
 		<-lineResult
@@ -500,25 +472,6 @@ func showManagerWindow(dataDir string) error {
 			setErrorTooltip(fmt.Errorf("updater UI завершился с ошибкой: %w", err))
 		}
 	}()
-	theme, err := readUIThemePreference()
-	if err != nil {
-		return fmt.Errorf("чтение оформления менеджера обновлений: %w", err)
-	}
-	managerURL, err = addThemeQuery(managerURL, theme)
-	if err != nil {
-		return fmt.Errorf("передача оформления менеджеру обновлений: %w", err)
-	}
-	language, err := readUILanguagePreference()
-	if err != nil {
-		return fmt.Errorf("чтение языка менеджера обновлений: %w", err)
-	}
-	managerURL, err = addLanguageQuery(managerURL, language)
-	if err != nil {
-		return fmt.Errorf("передача языка менеджеру обновлений: %w", err)
-	}
-	if err := openAppWindow(managerURL, "", managerWindowSize); err != nil {
-		return fmt.Errorf("открытие менеджера обновлений: %w", err)
-	}
 	return nil
 }
 

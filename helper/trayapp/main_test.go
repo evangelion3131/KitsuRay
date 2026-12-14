@@ -77,25 +77,20 @@ func TestReadUIThemePreferenceUsesSavedUserConfig(t *testing.T) {
 	}
 }
 
-func TestTrayMenuHasLogsItem(t *testing.T) {
-	want := []string{"Update Manager", "About Project", "Logs", "Exit"}
-	if len(trayMenuLabels) != len(want) {
-		t.Fatalf("tray menu has %d items, want %d", len(trayMenuLabels), len(want))
-	}
-	for index, label := range want {
-		if trayMenuLabels[index] != label {
-			t.Errorf("tray menu item %d = %q, want %q", index, trayMenuLabels[index], label)
+func TestGTKThemePreferencesAcceptAllExtensionThemes(t *testing.T) {
+	for _, theme := range []uiThemePreference{
+		{Name: "classic", Mode: "dark"},
+		{Name: "macos", Mode: "system"},
+		{Name: "gamer-neon", Mode: "dark"},
+		{Name: "anime", Mode: "light"},
+		{Name: "midnight", Mode: "dark"},
+		{Name: "aurora", Mode: "dark"},
+		{Name: "sunset", Mode: "dark"},
+		{Name: "mono", Mode: "system"},
+	} {
+		if !validUITheme(theme.Name, theme.Mode) {
+			t.Errorf("validUITheme(%q, %q) rejected an extension theme", theme.Name, theme.Mode)
 		}
-	}
-}
-
-func TestTrayMenuLabelsFollowLanguage(t *testing.T) {
-	want := [4]string{"Менеджер обновлений", "О проекте", "Логи", "Выход"}
-	if got := trayMenuLabelsForLanguage("ru"); got != want {
-		t.Fatalf("trayMenuLabelsForLanguage(ru) = %v, want %v", got, want)
-	}
-	if got := trayMenuLabelsForLanguage("en"); got != trayMenuLabels {
-		t.Fatalf("trayMenuLabelsForLanguage(en) = %v, want %v", got, trayMenuLabels)
 	}
 }
 
@@ -230,5 +225,12 @@ func TestAboutWindowSize(t *testing.T) {
 	if len(managerArgs) != 2 || !strings.HasPrefix(managerArgs[0], "--app=http://127.0.0.1:") ||
 		managerArgs[1] != "--window-size=980,760" {
 		t.Fatalf("manager app-window args = %v", managerArgs)
+	}
+}
+
+func TestDashboardWindowIsCompact(t *testing.T) {
+	args := appWindowArgs("http://127.0.0.1:43210/#t=secret", dashboardWindowSize)
+	if len(args) != 2 || args[1] != "--window-size=360,629" {
+		t.Fatalf("dashboard app-window args = %v, want 360x629", args)
 	}
 }

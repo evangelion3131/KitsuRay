@@ -2,16 +2,15 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -126,25 +125,14 @@ func TestUIAPIRequiresTokenAndValidHostAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeResponse(t, page)
-	if page.StatusCode != http.StatusForbidden {
-		t.Fatalf("page without token status = %d, want %d", page.StatusCode, http.StatusForbidden)
+	if page.StatusCode != http.StatusNotFound {
+		t.Fatalf("browser UI route status = %d, want %d", page.StatusCode, http.StatusNotFound)
 	}
-	page, err = http.Get(server.URL + "/?t=" + token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.StatusCode != http.StatusOK ||
-		page.Header.Get("Content-Security-Policy") == "" ||
-		page.Header.Get("Referrer-Policy") != "no-referrer" {
-		closeResponse(t, page)
-		t.Fatalf("page response headers/status = %d, %+v", page.StatusCode, page.Header)
-	}
-	closeResponse(t, page)
 }
 
 func TestUIStateChangingEndpointsRequirePOST(t *testing.T) {
 	application, server := testUIApplication(t)
-	for _, path := range []string{"/api/heartbeat", "/api/check", "/api/apply"} {
+	for _, path := range []string{"/api/heartbeat", "/api/focus", "/api/check", "/api/apply"} {
 		response := uiRequest(t, server, application.token, http.MethodGet, path, nil)
 		closeResponse(t, response)
 		if response.StatusCode != http.StatusMethodNotAllowed {
@@ -153,24 +141,16 @@ func TestUIStateChangingEndpointsRequirePOST(t *testing.T) {
 	}
 }
 
-func TestUIFaviconIsPublicAndUnknownPathsRemainNotFound(t *testing.T) {
+func TestUIBrowserAssetsAreNotServed(t *testing.T) {
 	_, server := testUIApplication(t)
 	response, err := http.Get(server.URL + "/favicon.ico")
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := io.ReadAll(response.Body)
 	closeResponse(t, response)
-	if err != nil {
-		t.Fatal(err)
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("favicon route status = %d, want %d", response.StatusCode, http.StatusNotFound)
 	}
-	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("favicon response status/content-type = %d / %q", response.StatusCode, response.Header.Get("Content-Type"))
-	}
-	if !bytes.Equal(data, updaterUIFavicon) || len(data) == 0 {
-		t.Fatal("favicon response does not match the embedded tray icon")
-	}
-
 	response, err = http.Get(server.URL + "/not-found")
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +158,50 @@ func TestUIFaviconIsPublicAndUnknownPathsRemainNotFound(t *testing.T) {
 	closeResponse(t, response)
 	if response.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown path status = %d, want %d", response.StatusCode, http.StatusNotFound)
+	}
+}
+
+func TestUpdaterGTKAcceptsAllExtensionThemes(t *testing.T) {
+	for _, theme := range []updaterUITheme{
+		{Name: "classic", Mode: "dark"},
+		{Name: "macos", Mode: "system"},
+		{Name: "gamer-neon", Mode: "dark"},
+		{Name: "anime", Mode: "light"},
+		{Name: "midnight", Mode: "dark"},
+		{Name: "aurora", Mode: "dark"},
+		{Name: "sunset", Mode: "dark"},
+		{Name: "mono", Mode: "system"},
+	} {
+		if !validUpdaterTheme(theme) {
+			t.Errorf("validUpdaterTheme(%+v) rejected an extension theme", theme)
+		}
+	}
+}
+
+func TestUpdaterGTKUsesSystemPaletteAndSemanticStyles(t *testing.T) {
+	source, err := os.ReadFile("ui_gtk.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	for _, expected := range []string{
+		"@theme_bg_color",
+		"@theme_base_color",
+		"@success_color",
+		"@warning_color",
+		"@error_color",
+		"button.suggested-action",
+		"row.status.AddCSSClass(\"success\")",
+		"row.status.AddCSSClass(\"warning\")",
+	} {
+		if !strings.Contains(text, expected) {
+			t.Errorf("GTK updater is missing system style %q", expected)
+		}
+	}
+	for _, fixedColor := range []string{"#2ecc8f", "#0c0e12", "#f5f5f7", "accent-button"} {
+		if strings.Contains(text, fixedColor) {
+			t.Errorf("GTK updater still hardcodes style %q", fixedColor)
+		}
 	}
 }
 
@@ -308,31 +332,6 @@ func TestUICheckIncludesReleaseNotesWithoutChangingCLIResult(t *testing.T) {
 	}
 }
 
-func TestUIHasTestSourceBannerAndPermissionNotice(t *testing.T) {
-	page := string(updaterUIPage)
-	for _, text := range []string{
-		"Тестовый источник релизов:",
-		"Updating the system installation directory requires administrator approval.",
-		`<button id="apply" disabled>Update</button>`,
-		"Use an unpacked extension",
-		`placeholder="/path/to/unpacked/extension"`,
-		"В релизе нет manifest.json: релиз не содержит файлов для обновления",
-		`const uiLanguage = themeQuery.get("lang") === "ru" ? "ru" : "en";`,
-		`"Использовать распакованное расширение": "Use an unpacked extension"`,
-		`<link rel="icon" type="image/png" href="/favicon.ico">`,
-	} {
-		if !strings.Contains(page, text) {
-			t.Errorf("embedded UI is missing %q", text)
-		}
-	}
-	if strings.Contains(page, ">Продолжить</button>") {
-		t.Fatal("update button still says Продолжить")
-	}
-	if strings.Contains(page, "loadStatus().then(checkUpdates)") {
-		t.Fatal("opening the UI should not automatically check for updates")
-	}
-}
-
 func TestUISelectsUnpackedExtensionFolder(t *testing.T) {
 	application, server := testUIApplication(t)
 	directory := t.TempDir()
@@ -400,6 +399,8 @@ func TestUIApplyReportsPermissionFailurePerComponent(t *testing.T) {
 
 func TestUIFindsExistingInstance(t *testing.T) {
 	application, server := testUIApplication(t)
+	var focused atomic.Bool
+	application.setWindowCallbacks(func() { focused.Store(true) }, nil)
 	lockPath := filepath.Join(t.TempDir(), uiLockFileName)
 	record := uiInstanceRecord{
 		PID:   os.Getpid(),
@@ -441,13 +442,13 @@ func TestUIFindsExistingInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var response struct {
-		URL string `json:"url"`
+		Ready bool `json:"ready"`
 	}
 	if err := json.NewDecoder(stdout).Decode(&response); err != nil {
 		t.Fatal(err)
 	}
-	if response.URL != uiURL(record) {
-		t.Fatalf("second UI launch returned %q, want existing URL %q", response.URL, uiURL(record))
+	if !response.Ready || !focused.Load() {
+		t.Fatalf("second UI launch response = %+v, focused=%v", response, focused.Load())
 	}
 }
 
@@ -487,19 +488,5 @@ func TestUIHeartbeatShutdownWaitsForUpdate(t *testing.T) {
 	}
 	if err := <-serveDone; err != http.ErrServerClosed {
 		t.Fatalf("HTTP server exit = %v, want ErrServerClosed", err)
-	}
-}
-
-func TestUpdaterUIPageIsEmbeddedAndOffline(t *testing.T) {
-	page := string(updaterUIPage)
-	if !strings.Contains(page, `<html lang="en">`) ||
-		!strings.Contains(page, "prefers-color-scheme") ||
-		!strings.Contains(page, "The browser extension updates automatically through") ||
-		!strings.Contains(page, "document.documentElement.lang = uiLanguage") {
-		t.Fatal("embedded updater page is missing required UI features")
-	}
-	if strings.Count(page, "https://") != 1 ||
-		!strings.Contains(page, "https://chromewebstore.google.com/detail/mdilffmfflbgpfoblgbgldgjhimldeff") {
-		t.Fatal("embedded updater page contains unexpected external resources")
 	}
 }
