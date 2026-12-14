@@ -13,6 +13,6 @@ for (const name of ["_locales", "icons", "themes"]) {
   await cp(resolve(source, name), resolve(output, name), { recursive: true });
 }
 
-for (const name of ["manifest.json", "background.js", "store.js", "subscription.js", "vless.js", "i18n.js"]) {
+for (const name of ["manifest.json", "background.js", "panel-content.js", "store.js", "subscription.js", "vless.js", "i18n.js"]) {
   await cp(resolve(source, name), resolve(output, name));
 }

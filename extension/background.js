@@ -1025,6 +1025,19 @@ async function undoReset(snapshot) {
 
 // ---------- сообщения из popup ----------
 
+chrome.action.onClicked.addListener((tab) => {
+  if (typeof tab.id !== "number") {
+    console.warn("Не удалось открыть панель KitsuRay: у активной вкладки нет ID.");
+    return;
+  }
+  chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: ["panel-content.js"]
+  }).catch((error) => {
+    console.error("Не удалось встроить панель KitsuRay в активную вкладку:", error);
+  });
+});
+
 chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
   handleMessage(req).then(sendResponse, (e) =>
     sendResponse({ ok: false, error: e?.message || String(e) })

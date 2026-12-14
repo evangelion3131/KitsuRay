@@ -4,11 +4,16 @@ import { flushSync } from "react-dom";
 import { Button, Glass, Input, Select } from "glisse";
 import { translateText } from "./i18n.js";
 
+const embeddedPanel = new URLSearchParams(location.search).get("embed") === "1";
+if (embeddedPanel) document.documentElement.dataset.embedded = "true";
+
 const BACKDROP_CROP_OFFSET_X = -300; // CSS px; positive values sample farther right.
 
 const iconPaths = {
   enter: '<path d="M9 10l-4 4 4 4"/><path d="M5 14h10a4 4 0 0 0 4-4V5"/>',
   clipboard: '<rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V4h6v2"/><path d="M9 11h6M9 15h6"/>',
+  close: '<path d="m18 6-12 12M6 6l12 12"/>',
+  minimize: '<path d="M5 12h14"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   sliders: '<path d="M4 7h10"/><circle cx="17" cy="7" r="2.5"/><path d="M20 17H10"/><circle cx="7" cy="17" r="2.5"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
@@ -148,6 +153,8 @@ function mountButton(element) {
       ? "subscription-action"
       : element.id === "bypassHostAddBtn"
       ? "bypass-add-action"
+      : ["panelMinimizeBtn", "panelCloseBtn"].includes(element.id)
+      ? "panel-window-control"
       : element.id === "refreshAllBtn"
       ? "glisse-refresh"
       : ["pingAllBtn", "speedAllBtn"].includes(element.id) ? "scan-control" : undefined,
@@ -305,7 +312,9 @@ async function capturePageBackdrop() {
 
 trackFocusModality();
 mountGlisseControls();
-void capturePageBackdrop().catch((error) => {
-  console.warn("Could not capture the active tab for the popup backdrop:", error);
-});
+if (!embeddedPanel) {
+  void capturePageBackdrop().catch((error) => {
+    console.warn("Could not capture the active tab for the popup backdrop:", error);
+  });
+}
 await import("./popup.js");

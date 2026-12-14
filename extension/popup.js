@@ -72,11 +72,22 @@ const extensionVersionValue = $("extensionVersionValue");
 const versionWarning = $("versionWarning");
 const themeModeOptions = [...document.querySelectorAll('input[name="themeMode"]')];
 const themeGrid = $("themeGrid");
+const panelToken = new URLSearchParams(location.search).get("token");
 let themeChoices = [];
 const NATIVE_HOST_NAME = "com.kitsuray.helper";
 const LEGACY_NATIVE_HOST_NAME = "com.vless.eevee.helper";
 const NATIVE_PROTOCOL_VERSION = 1;
 let nativeMessageId = 0;
+
+function notifyEmbeddedPanel(action, state = {}) {
+  if (!panelToken || window.parent === window) return;
+  window.parent.postMessage({
+    channel: "kitsuray-inline-panel",
+    token: panelToken,
+    action,
+    ...state
+  }, "*");
+}
 
 // ---------- состояние ----------
 
@@ -125,6 +136,7 @@ const ICONS = {
   sort: '<path d="M8 5v14"/><path d="M5 16l3 3 3-3"/><path d="M16 19V5"/><path d="M13 8l3-3 3 3"/>',
   speed: '<path d="M3 13a9 9 0 1 1 18 0"/><path d="M12 13l4-4"/><path d="M5 18h14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  minimize: '<path d="M5 12h14"/>',
   back: '<path d="M15 6l-6 6 6 6"/>'
 };
 
@@ -742,6 +754,7 @@ function renderStatus() {
   }
 
   renderSiteBypass();
+  notifyEmbeddedPanel("status", { connected });
 }
 
 function renderSiteBypass() {
@@ -1942,6 +1955,8 @@ function bindEvents() {
   }
 
   settingsBtn.addEventListener("click", () => setView(inSettings ? "main" : "settings"));
+  $("panelMinimizeBtn").addEventListener("click", () => notifyEmbeddedPanel("minimize"));
+  $("panelCloseBtn").addEventListener("click", () => notifyEmbeddedPanel("close"));
   $("settingsBack").addEventListener("click", () => setView("main"));
   for (const option of themeModeOptions) {
     option.addEventListener("change", () => {

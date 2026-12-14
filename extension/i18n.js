@@ -5,6 +5,8 @@ const ruToEn = {
   "Поддержать": "Support",
   "Настройки": "Settings",
   "Закрыть настройки": "Close settings",
+  "Закрыть панель": "Close panel",
+  "Свернуть панель": "Minimize panel",
   "Подключено": "Connected",
   "Не подключено": "Disconnected",
   "Подключить": "Connect",
@@ -261,7 +263,7 @@ const ruToEn = {
 const enToRu = Object.fromEntries(Object.entries(ruToEn).map(([ru, en]) => [en, ru]));
 const otherLanguages = {
   zh_CN: {
-    "Settings": "设置", "Close settings": "关闭设置", "Connected": "已连接", "Disconnected": "未连接",
+    "Settings": "设置", "Close settings": "关闭设置", "Close panel": "关闭面板", "Minimize panel": "最小化面板", "Connected": "已连接", "Disconnected": "未连接",
     "Connect": "连接", "Disconnect": "断开连接", "Servers": "服务器",
     "Back": "返回", "Appearance": "外观", "System": "跟随系统",
     "Light": "浅色", "Dark": "深色", "Cancel": "取消", "Apply theme": "应用主题",
@@ -307,7 +309,7 @@ const otherLanguages = {
     "Reset all data": "重置所有数据", "Reset": "重置"
   },
   tr: {
-    "Settings": "Ayarlar", "Close settings": "Ayarları kapat", "Connected": "Bağlı", "Disconnected": "Bağlı değil",
+    "Settings": "Ayarlar", "Close settings": "Ayarları kapat", "Close panel": "Paneli kapat", "Minimize panel": "Paneli küçült", "Connected": "Bağlı", "Disconnected": "Bağlı değil",
     "Connect": "Bağlan", "Disconnect": "Bağlantıyı kes", "Servers": "Sunucular",
     "Back": "Geri", "Appearance": "Görünüm", "System": "Sistem",
     "Light": "Açık", "Dark": "Koyu", "Cancel": "İptal", "Apply theme": "Temayı uygula",
@@ -353,7 +355,7 @@ const otherLanguages = {
     "Reset all data": "Tüm verileri sıfırla", "Reset": "Sıfırla"
   },
   es: {
-    "Settings": "Ajustes", "Close settings": "Cerrar ajustes", "Connected": "Conectado", "Disconnected": "Desconectado",
+    "Settings": "Ajustes", "Close settings": "Cerrar ajustes", "Close panel": "Cerrar panel", "Minimize panel": "Minimizar panel", "Connected": "Conectado", "Disconnected": "Desconectado",
     "Connect": "Conectar", "Disconnect": "Desconectar", "Servers": "Servidores",
     "Back": "Atrás", "Appearance": "Aspecto", "System": "Sistema",
     "Light": "Claro", "Dark": "Oscuro", "Cancel": "Cancelar", "Apply theme": "Aplicar tema",
@@ -399,7 +401,7 @@ const otherLanguages = {
     "Reset all data": "Restablecer todos los datos", "Reset": "Restablecer"
   },
   pt_BR: {
-    "Settings": "Configurações", "Close settings": "Fechar configurações", "Connected": "Conectado", "Disconnected": "Desconectado",
+    "Settings": "Configurações", "Close settings": "Fechar configurações", "Close panel": "Fechar painel", "Minimize panel": "Minimizar painel", "Connected": "Conectado", "Disconnected": "Desconectado",
     "Connect": "Conectar", "Disconnect": "Desconectar", "Servers": "Servidores",
     "Back": "Voltar", "Appearance": "Aparência", "System": "Sistema",
     "Light": "Claro", "Dark": "Escuro", "Cancel": "Cancelar", "Apply theme": "Aplicar tema",
@@ -445,7 +447,7 @@ const otherLanguages = {
     "Reset all data": "Redefinir todos os dados", "Reset": "Redefinir"
   },
   vi: {
-    "Settings": "Cài đặt", "Close settings": "Đóng cài đặt", "Connected": "Đã kết nối", "Disconnected": "Chưa kết nối",
+    "Settings": "Cài đặt", "Close settings": "Đóng cài đặt", "Close panel": "Đóng bảng", "Minimize panel": "Thu nhỏ bảng", "Connected": "Đã kết nối", "Disconnected": "Chưa kết nối",
     "Connect": "Kết nối", "Disconnect": "Ngắt kết nối", "Servers": "Máy chủ",
     "Back": "Quay lại", "Appearance": "Giao diện", "System": "Hệ thống",
     "Light": "Sáng", "Dark": "Tối", "Cancel": "Hủy", "Apply theme": "Áp dụng giao diện",
@@ -491,7 +493,7 @@ const otherLanguages = {
     "Reset all data": "Đặt lại toàn bộ dữ liệu", "Reset": "Đặt lại"
   },
   id: {
-    "Settings": "Pengaturan", "Close settings": "Tutup pengaturan", "Connected": "Terhubung", "Disconnected": "Terputus",
+    "Settings": "Pengaturan", "Close settings": "Tutup pengaturan", "Close panel": "Tutup panel", "Minimize panel": "Minimalkan panel", "Connected": "Terhubung", "Disconnected": "Terputus",
     "Connect": "Hubungkan", "Disconnect": "Putuskan", "Servers": "Server",
     "Back": "Kembali", "Appearance": "Tampilan", "System": "Sistem",
     "Light": "Terang", "Dark": "Gelap", "Cancel": "Batal", "Apply theme": "Terapkan tema",
@@ -537,7 +539,7 @@ const otherLanguages = {
     "Reset all data": "Hapus semua data", "Reset": "Reset"
   },
   de: {
-    "Settings": "Einstellungen", "Close settings": "Einstellungen schließen", "Connected": "Verbunden", "Disconnected": "Nicht verbunden",
+    "Settings": "Einstellungen", "Close settings": "Einstellungen schließen", "Close panel": "Panel schließen", "Minimize panel": "Panel minimieren", "Connected": "Verbunden", "Disconnected": "Nicht verbunden",
     "Connect": "Verbinden", "Disconnect": "Trennen", "Servers": "Server",
     "Back": "Zurück", "Appearance": "Darstellung", "System": "System",
     "Light": "Hell", "Dark": "Dunkel", "Cancel": "Abbrechen", "Apply theme": "Design anwenden",

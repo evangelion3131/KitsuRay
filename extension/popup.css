@@ -2,6 +2,7 @@
 [hidden] { display: none !important; }
 html:not([data-theme-ready]) body { visibility: hidden; }
 html { font-size: 14px; }
+html:not([data-embedded="true"]) .panel-window-control { display: none; }
 
 html {
   --popup-surface: color-mix(in srgb, var(--bg) 76%, transparent);
@@ -21,6 +22,17 @@ html {
 /* Максимальный размер popup в Chrome — 800×600 */
 html, body { width: 800px; height: 600px; }
 html { background: transparent; }
+html[data-embedded="true"],
+html[data-embedded="true"] body {
+  width: 100%;
+  height: 100%;
+}
+html[data-embedded="true"] body {
+  background-image: linear-gradient(var(--popup-surface), var(--popup-surface));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-embedded="true"] .panel-window-control { display: inline-flex; }
 
 body {
   background-image:
