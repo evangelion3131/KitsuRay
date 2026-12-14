@@ -1,6 +1,10 @@
 # Интерфейс popup
 
-Основной интерфейс находится в `extension/popup.html`, `extension/popup.js` и `extension/popup.css`.
+Структура popup находится в `extension/popup.html`, React-компоненты Glisse — в `extension/popup-entry.jsx`, поведение и состояние — в `extension/popup.js`, тема и раскладка — в `extension/popup.css`.
+
+Сборка создаёт готовое расширение в `dist/extension`. Для ручной установки загружайте эту папку через `chrome://extensions` → **Load unpacked**.
+
+Действия, поля, списки и переключатели рендерятся компонентами Glisse; их события передаются существующему popup-контроллеру. Power-кнопка и карточка режима прокси остаются специальными элементами, а радиокнопки темы и backup textarea — нативными controls.
 
 ## Заголовок
 

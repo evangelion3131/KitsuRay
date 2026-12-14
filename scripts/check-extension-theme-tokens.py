@@ -16,6 +16,7 @@ if not themes:
 
 common_css = (ROOT / "extension" / "popup.css").read_text(encoding="utf-8")
 common_references = set(REFERENCE.findall(common_css))
+common_declarations = set(DECLARATION.findall(common_css))
 theme_sources = {
     name: (ROOT / "extension" / stylesheet).read_text(encoding="utf-8")
     for name, stylesheet in themes
@@ -28,7 +29,9 @@ for name, source in theme_sources.items():
     missing = sorted(all_declared - declared)
     if missing:
         errors.append(f"{name}: missing theme tokens: {', '.join(missing)}")
-    unresolved = sorted((common_references | set(REFERENCE.findall(source))) - declared)
+    unresolved = sorted(
+        (common_references - common_declarations | set(REFERENCE.findall(source))) - declared
+    )
     if unresolved:
         errors.append(f"{name}: undefined CSS variables: {', '.join(unresolved)}")
 

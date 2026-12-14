@@ -21,6 +21,8 @@
 
 Каждая тема определяет общие CSS-переменные из `popup.css`: фон, панели, акцент, границы, состояния ошибок и успешных операций, а также параметры анимации и radii.
 
+Glisse получает accent, glass, foreground, destructive и switch colors через `--lg-*` aliases в `popup.css`. `registry.js` также задаёт `data-theme="light"` или `data-theme="dark"` на `body`, не меняя theme key на `html`.
+
 Тема может дополнительно переопределять pseudo-elements и структуру элементов для уникального декора. Контент остаётся поверх декоративных слоёв через z-index.
 
 ## Особые правила

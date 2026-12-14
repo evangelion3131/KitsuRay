@@ -774,6 +774,7 @@ export function setLanguage(value) {
   language = value === "ru" || Object.hasOwn(otherLanguages, value) ? value : "en";
   document.documentElement.lang = language.replace("_", "-");
   localizeNode(document.body);
+  document.dispatchEvent(new CustomEvent("kitsuray-language-change", { detail: { language } }));
   if (!observer) {
     observer = new MutationObserver((records) => {
       for (const record of records) {

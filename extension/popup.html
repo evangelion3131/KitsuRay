@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <header class="top">
+  <header class="top" data-glisse-backdrop="">
     <div class="brand">
       <span class="dot" id="statusDot"></span>
       <h1>KitsuRay</h1>
@@ -27,9 +27,9 @@
   </header>
 
   <!-- основной экран -->
-  <div class="app" id="appView">
+  <div class="app" id="appView" data-glisse-backdrop="">
     <!-- левая колонка: подключение -->
-    <aside class="hero">
+    <aside class="hero" data-glisse-backdrop="">
       <p class="hero-status off" id="heroStatus">Не подключено</p>
 
       <button id="toggleBtn" class="power" title="Подключить" aria-label="Подключить" disabled>
@@ -43,6 +43,18 @@
         <div class="hero-hint">Выбранный сервер</div>
         <div class="hero-name skeleton" id="heroName" aria-label="Загрузка выбранного сервера"></div>
         <div class="hero-meta" id="heroMeta"></div>
+        <button id="systemProxyCard" class="system-proxy-card" type="button"
+                role="switch" aria-checked="false" aria-label="Системный прокси"
+                disabled>
+          <span class="system-proxy-icon" data-icon="globe" aria-hidden="true"></span>
+          <span class="system-proxy-text">
+            <span class="system-proxy-title">Системный прокси</span>
+            <span class="system-proxy-desc" id="systemProxyDesc">Проверяем доступность…</span>
+          </span>
+          <span class="switch system-proxy-switch" aria-hidden="true">
+            <span class="track"></span>
+          </span>
+        </button>
       </div>
 
       <div class="hero-tools">
@@ -57,7 +69,7 @@
     <!-- правая колонка: подписки и серверы -->
     <main class="list-pane">
       <section class="add">
-        <input id="linkInput" type="text" spellcheck="false"
+        <input id="linkInput" type="text" spellcheck="false" aria-label="Ссылка-подписка или ссылка на прокси"
                placeholder="Ссылка-подписка или ссылка на прокси" />
         <button id="addBtn" data-icon="enter" title="Добавить подписку"
                 aria-label="Добавить подписку"></button>
@@ -87,7 +99,7 @@
   </div><!-- /appView -->
 
   <!-- настройки -->
-  <section id="settingsView" class="settings" hidden>
+  <section id="settingsView" class="settings" data-glisse-backdrop="" hidden>
     <div class="settings-inner">
       <div class="settings-head">
         <button id="settingsBack" class="ghost small"><span class="ic" data-icon="back"></span>Назад</button>
@@ -143,7 +155,7 @@
             <span class="row-text">
               <span class="row-title">Как часто обновлять подписки</span>
             </span>
-            <select id="optInterval" class="select">
+            <select id="optInterval" class="select setting-select">
               <option value="1">Каждый час</option>
               <option value="2">Каждые 2 часа</option>
               <option value="4">Каждые 4 часа</option>
@@ -327,7 +339,7 @@
   </section>
 
   <!-- первая установка helper'а -->
-  <section id="onboard" hidden>
+  <section id="onboard" data-glisse-backdrop="" hidden>
     <h2 class="ob-title">Нужно установить приложение</h2>
     <p class="ob-text">
       Браузер сам не умеет подключаться к proxy-серверам. Небольшое приложение-помощник
@@ -348,6 +360,6 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
-  <script type="module" src="popup.js"></script>
+  <script type="module" src="popup-entry.jsx"></script>
 </body>
 </html>

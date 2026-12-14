@@ -2,12 +2,16 @@ import { parseProxyLink, shortUuid } from "./vless.js";
 import { isSubscriptionUrl } from "./subscription.js";
 import {
   DEFAULT_SETTINGS, loadAll, mutate, migrate, sanitizeSettings,
-  serverKey, metaKey, pingId, findServer, subName, serverMetadata, normalizeBypassHost
+  serverKey, metaKey, pingId, findServer, subName, serverMetadata, normalizeBypassHost,
+  normalizeProxyMode
 } from "./store.js";
 import {
   DEFAULT_THEME, THEMES, applyTheme, normalizeTheme, saveTheme
 } from "./themes/registry.js";
 import { setLanguage, currentLanguage } from "./i18n.js";
+import { createElement as reactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button as GlisseButton } from "glisse";
 
 const $ = (id) => document.getElementById(id);
 const statusDot = $("statusDot");
@@ -20,6 +24,8 @@ const toggleBtn = $("toggleBtn");
 const heroStatus = $("heroStatus");
 const heroName = $("heroName");
 const heroMeta = $("heroMeta");
+const systemProxyCard = $("systemProxyCard");
+const systemProxyDesc = $("systemProxyDesc");
 const ipBtn = $("ipBtn");
 const ipResult = $("ipResult");
 const siteBypassBtn = $("siteBypassBtn");
@@ -86,6 +92,9 @@ let activeServer = null;
 let currentSiteHost = "";
 let bypassBusy = false;
 let busy = false;
+let systemProxyBusy = false;
+let systemProxyAvailable = true;
+let proxyMode = "browser";
 let inSettings = false;
 let appLoading = true;
 let renamingId = null;
@@ -122,22 +131,87 @@ const ICONS = {
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 function h(tag, cls, text) {
+  if (tag === "button" && cls !== "theme-choice") {
+    return createGlisseButton({
+      className: cls,
+      size: cls === "ping" || cls === "speed" ? "sm" : "md",
+      children: text
+    });
+  }
   const n = document.createElement(tag);
   if (cls) n.className = cls;
   if (text != null) n.textContent = text;
   return n;
 }
 
+function createGlisseButton({ className, size = "md", children, title, ariaLabel, iconName, destructive = false }) {
+  const iconNode = iconName
+    ? reactElement("svg", {
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 2,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": true,
+      dangerouslySetInnerHTML: { __html: ICONS[iconName] }
+    })
+    : undefined;
+  const markup = renderToStaticMarkup(reactElement(GlisseButton, {
+    type: "button",
+    className,
+    size,
+    title,
+    "aria-label": ariaLabel,
+    destructive,
+    icon: iconNode,
+    children
+  }));
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  const button = template.content.firstElementChild;
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error("Glisse did not render a button element.");
+  }
+  return button;
+}
+
 function iconBtn(name, title, cls, onClick) {
-  const b = h("button", `icon-btn small ${cls || ""}`.trim());
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.innerHTML = icon(name);
+  const b = createGlisseButton({
+    className: `glisse-icon-btn ${cls || ""}`.trim(),
+    size: "sm",
+    title,
+    ariaLabel: title,
+    iconName: name,
+    destructive: cls?.split(/\s+/).includes("danger")
+  });
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     onClick(e);
   });
   return b;
+}
+
+function setControlValue(control, value) {
+  const next = String(value);
+  control.value = next;
+  if (control.dataset.glisseControl) {
+    control.dispatchEvent(new CustomEvent("glisse-sync", { detail: { value: next } }));
+  }
+}
+
+function setControlChecked(control, checked) {
+  control.checked = checked;
+  if (control.dataset.glisseControl) {
+    control.dispatchEvent(new CustomEvent("glisse-sync", { detail: { checked } }));
+  }
+}
+
+function setControlDisabled(control, disabled) {
+  control.disabled = disabled;
+  if (control.dataset.glisseControl) {
+    control.dispatchEvent(new CustomEvent("glisse-sync", { detail: { disabled } }));
+  }
 }
 
 // ---------- мелкие помощники ----------
@@ -289,9 +363,7 @@ async function init() {
   savedTheme = selectedTheme;
   renderThemeChoices();
   updateThemeControls();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
-    document.documentElement.dataset.themeSystem = event.matches ? "dark" : "light";
-  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(selectedTheme));
   document.querySelectorAll("[data-icon]").forEach((n) => { n.innerHTML = icon(n.dataset.icon); });
   $("aboutVersion").textContent = "v" + chrome.runtime.getManifest().version;
   setupShortcutHint();
@@ -433,10 +505,15 @@ async function enterApp() {
     chrome.storage.session.get(["pings", "speeds", "refreshing"])
   ]);
   data = d;
+  proxyMode = normalizeProxyMode(d.proxyMode);
   currentSiteHost = await readCurrentSiteHost();
   connected = !!local.state?.connected;
   activeServer = local.state?.server || null;
   errorLine.textContent = local.state?.error || "";
+  const helperStatus = await send({ cmd: "helperStatus" });
+  const proxyStatus = await send({ cmd: "systemProxyStatus" });
+  systemProxyAvailable = !!helperStatus.ok && !!proxyStatus.ok;
+  if (proxyStatus.ok) proxyMode = normalizeProxyMode(proxyStatus.proxyMode);
   pings = session.pings || pings;
   speeds = session.speeds || speeds;
   refreshing = new Set(session.refreshing || []);
@@ -648,6 +725,21 @@ function renderStatus() {
   const r = data.selected && pings.results[pingId(data.selected)];
   if (cur && sel && r?.state === "done" && metaKey(cur) === metaKey(sel)) meta += ` · ${r.ms} мс`;
   heroMeta.textContent = meta;
+  const checked = proxyMode === "system";
+  systemProxyCard.setAttribute("aria-checked", String(checked));
+  systemProxyCard.setAttribute("aria-busy", String(systemProxyBusy));
+  systemProxyCard.disabled = systemProxyBusy || !systemProxyAvailable || (!connected && proxyMode !== "system");
+  if (systemProxyBusy) {
+    systemProxyDesc.textContent = checked ? "Отключаем…" : "Включаем…";
+  } else if (!systemProxyAvailable) {
+    systemProxyDesc.textContent = "Helper недоступен";
+  } else if (checked) {
+    systemProxyDesc.textContent = "Весь трафик системы";
+  } else if (!connected) {
+    systemProxyDesc.textContent = "Сначала подключитесь к серверу";
+  } else {
+    systemProxyDesc.textContent = "Только браузер";
+  }
 
   renderSiteBypass();
 }
@@ -725,7 +817,7 @@ function renderList() {
   favSet = new Set(data.favorites);
 
   listHead.hidden = !gs.length;
-  sortSelect.value = data.settings.sort;
+  setControlValue(sortSelect, data.settings.sort);
 
   const anyRefreshing = refreshing.size > 0;
   refreshAllBtn.classList.toggle("spin", anyRefreshing);
@@ -1456,10 +1548,11 @@ async function addFromInput() {
       const latest = await loadAll();
       if (syncId === storageSyncId) {
         data = latest;
+        proxyMode = normalizeProxyMode(latest.proxyMode);
         ensureSelection();
         render();
       }
-      linkInput.value = "";
+      setControlValue(linkInput, "");
       toast(
         res.existed
           ? `Эта подписка уже добавлена — обновил список (${res.count})`
@@ -1495,7 +1588,7 @@ async function addFromInput() {
     d.ui.expanded.manual = true;
     added = true;
   });
-  linkInput.value = "";
+  setControlValue(linkInput, "");
   toast(added ? `Добавлен: ${parsed.name}` : "Этот сервер уже добавлен", { kind: added ? "success" : "info" });
 }
 
@@ -1508,7 +1601,7 @@ async function addFromClipboard() {
       toast("Буфер обмена пуст", { kind: "info" });
       return;
     }
-    linkInput.value = value;
+    setControlValue(linkInput, value);
     await addFromInput();
   } catch (error) {
     toast(`Не удалось прочитать буфер обмена: ${error?.message || String(error)}`, { kind: "error" });
@@ -1546,6 +1639,25 @@ async function onToggle() {
   }
 }
 
+async function toggleSystemProxy() {
+  if (systemProxyBusy || !systemProxyAvailable) return;
+  const target = proxyMode === "system" ? "browser" : "system";
+  if (target === "system" && !connected) return;
+  systemProxyBusy = true;
+  render();
+  try {
+    const result = await send({ cmd: "setProxyMode", proxyMode: target });
+    if (!result.ok) {
+      toast(result.error || "Не удалось изменить системный прокси", { kind: "error" });
+      return;
+    }
+    proxyMode = normalizeProxyMode(result.proxyMode);
+  } finally {
+    systemProxyBusy = false;
+    render();
+  }
+}
+
 async function checkIp() {
   ipResult.textContent = "проверяю…";
   try {
@@ -1561,24 +1673,24 @@ async function checkIp() {
 
 function syncSettingsUI() {
   const s = data.settings;
-  optLanguage.value = s.language;
-  optAutoUpdate.checked = s.autoUpdate;
-  optInterval.value = String(s.intervalHours);
-  optUpdateOnStart.checked = s.updateOnStart;
-  optAutoConnect.checked = s.autoConnect;
-  optCore.value = s.core;
-  optLeakProtection.checked = s.leakProtection;
-  optShowTech.checked = s.showTech;
-  optSpeedTestMB.value = String(s.speedTestMB);
-  optSpeedTimeoutSeconds.value = String(s.speedTimeoutSeconds);
-  optSpeedTestWorkers.value = String(s.speedTestWorkers);
+  setControlValue(optLanguage, s.language);
+  setControlChecked(optAutoUpdate, s.autoUpdate);
+  setControlValue(optInterval, s.intervalHours);
+  setControlChecked(optUpdateOnStart, s.updateOnStart);
+  setControlChecked(optAutoConnect, s.autoConnect);
+  setControlValue(optCore, s.core);
+  setControlChecked(optLeakProtection, s.leakProtection);
+  setControlChecked(optShowTech, s.showTech);
+  setControlValue(optSpeedTestMB, s.speedTestMB);
+  setControlValue(optSpeedTimeoutSeconds, s.speedTimeoutSeconds);
+  setControlValue(optSpeedTestWorkers, s.speedTestWorkers);
 
   for (const control of [optInterval, optUpdateOnStart]) {
-    control.disabled = !s.autoUpdate;
+    setControlDisabled(control, !s.autoUpdate);
     control.closest(".row").classList.toggle("disabled", !s.autoUpdate);
   }
   refreshNowBtn.disabled = refreshing.size > 0 || !data.subs.length;
-  bypassHostInput.disabled = bypassBusy;
+  setControlDisabled(bypassHostInput, bypassBusy);
   bypassHostAddBtn.disabled = bypassBusy;
   renderBypassHosts();
 }
@@ -1647,7 +1759,7 @@ async function addBypassHost() {
     return;
   }
   const saved = await persistBypassHosts([...data.settings.bypassHosts, host], `Добавлено исключение: ${host}`);
-  if (saved) bypassHostInput.value = "";
+  if (saved) setControlValue(bypassHostInput, "");
 }
 
 async function removeBypassHost(host) {
@@ -1788,6 +1900,7 @@ async function onReset() {
 
 function bindEvents() {
   toggleBtn.addEventListener("click", onToggle);
+  systemProxyCard.addEventListener("click", toggleSystemProxy);
   ipBtn.addEventListener("click", checkIp);
   siteBypassBtn.addEventListener("click", toggleCurrentSiteBypass);
   bypassHostAddBtn.addEventListener("click", addBypassHost);
@@ -1891,6 +2004,7 @@ async function onStorageChanged(changes, area) {
 
     const languageChanged = latest.settings.language !== currentLanguage();
     data = latest;
+    proxyMode = normalizeProxyMode(latest.proxyMode);
     if (languageChanged) {
       setLanguage(latest.settings.language);
       await syncHelperLanguage(latest.settings.language);

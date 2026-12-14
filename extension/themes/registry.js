@@ -38,7 +38,14 @@ export function applyTheme(value) {
   const root = document.documentElement;
   root.dataset.theme = theme.name;
   root.dataset.themeMode = theme.mode;
-  root.dataset.themeSystem = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const systemMode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  root.dataset.themeSystem = systemMode;
+  document.body?.setAttribute("data-theme", theme.mode === "system" ? systemMode : theme.mode);
+  if (!document.body) {
+    document.addEventListener("DOMContentLoaded", () => {
+      document.body?.setAttribute("data-theme", theme.mode === "system" ? systemMode : theme.mode);
+    }, { once: true });
+  }
   return theme;
 }
 

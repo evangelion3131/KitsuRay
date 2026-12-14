@@ -31,6 +31,7 @@ sub.json
 
 # --- бэкапы / рабочие каталоги ---
 dist/
+node_modules/
 backup-*/
 scratchpad/
 site/PROMPT.md
