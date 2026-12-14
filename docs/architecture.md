@@ -1,6 +1,6 @@
 # Архитектура проекта
 
-KitsuRay состоит из браузерного popup/service worker, native helper, одного из трех proxy-cores и платформенного UI для обновлений.
+KitsuRay состоит из встроенной панели браузера и service worker, native helper, одного из трех proxy-cores и платформенного UI для обновлений.
 
 ## Основные контуры
 
@@ -22,6 +22,7 @@ Chrome/Brave/Chromium
 | Компонент | Ответственность |
 |---|---|
 | `extension/background.js` | Native Messaging, Chrome proxy/privacy, подписки, ping/speed и фоновые задания |
+| `extension/panel-content.js` | Встраивание панели в активную вкладку, сворачивание и статусная точка |
 | `extension/popup-entry.jsx` | React/Glisse controls and glass surfaces for the popup |
 | `extension/popup.js` | Popup behavior, navigation, measurement state, and settings |
 | `extension/store.js` | Схема `chrome.storage.local`, блокировки Web Locks и ключи серверов |
