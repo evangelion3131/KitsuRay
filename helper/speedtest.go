@@ -1148,3 +1148,17 @@ func cancelSpeedTests(clientID string) {
 		cancel()
 	}
 }
+
+func cancelAllSpeedTests() {
+	speedTests.Lock()
+	var cancelFunctions []context.CancelFunc
+	for _, tests := range speedTests.tests {
+		for _, cancel := range tests {
+			cancelFunctions = append(cancelFunctions, cancel)
+		}
+	}
+	speedTests.Unlock()
+	for _, cancel := range cancelFunctions {
+		cancel()
+	}
+}

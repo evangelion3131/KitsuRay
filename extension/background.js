@@ -25,6 +25,7 @@ let nativeHostName = HOST_NAME;
 let pending = new Map(); // id -> request
 let msgId = 0;
 let syncTimer = null;
+let trayCatalogSyncQueue = Promise.resolve();
 
 // ---------- helper (Native Messaging) ----------
 
@@ -112,9 +113,17 @@ function callHelper(cmd, payload = {}, timeoutMs = 15000) {
 // ---------- прокси и состояние ----------
 
 async function applyProxy(port) {
-  const { settings } = await loadAll();
+  const { settings, proxyMode } = await loadAll();
   if (settings.leakProtection) await applyLeakProtection();
   else await restoreLeakProtection();
+  if (proxyMode === "system") {
+    return applySystemProxy(port);
+  }
+  return applyBrowserProxy(port);
+}
+
+async function applyBrowserProxy(port) {
+  const { settings } = await loadAll();
   await chrome.proxy.settings.set({
     value: {
       mode: "fixed_servers",
@@ -142,11 +151,47 @@ function proxyMatches(details, port) {
     proxy.port === port;
 }
 
+async function applySystemProxy(port) {
+  const enabled = await callHelper("sysproxy.enable", { host: "127.0.0.1", port }, 10000);
+  if (!enabled.ok) {
+    throw new Error(enabled.error || "не удалось включить системный прокси");
+  }
+  try {
+    await applyChromeSystemProxy();
+  } catch (error) {
+    await callHelper("sysproxy.disable", {}, 10000);
+    throw error;
+  }
+  return enabled;
+}
+
+async function applyChromeSystemProxy() {
+  await chrome.proxy.settings.set({
+    value: { mode: "system" },
+    scope: "regular"
+  });
+  const applied = await chrome.proxy.settings.get({ incognito: false });
+  if (applied.levelOfControl !== "controlled_by_this_extension" ||
+      applied.value?.mode !== "system") {
+    throw new Error("браузер не применил режим системного прокси");
+  }
+}
+
+async function disableSystemProxy() {
+  return callHelper("sysproxy.disable", {}, 10000);
+}
+
 async function ensureProxy(port) {
-  const { settings } = await loadAll();
+  const { settings, proxyMode } = await loadAll();
   if (settings.leakProtection) await applyLeakProtection();
   else await restoreLeakProtection();
   const current = await chrome.proxy.settings.get({ incognito: false });
+  if (proxyMode === "system") {
+    if (current.levelOfControl !== "controlled_by_this_extension" || current.value?.mode !== "system") {
+      await applyChromeSystemProxy();
+    }
+    return;
+  }
   if (
     current.levelOfControl !== "controlled_by_this_extension" ||
     !proxyMatches(current, port)
@@ -176,6 +221,10 @@ async function updateProxyRules() {
 }
 
 async function clearProxy() {
+  const { proxyMode } = await loadAll();
+  if (proxyMode === "system") {
+    await disableSystemProxy();
+  }
   await chrome.proxy.settings.clear({ scope: "regular" });
   await restoreLeakProtection();
 }
@@ -239,7 +288,9 @@ async function preserveProxyOnHelperFailure(error) {
   }
   let detail = `Связь с helper потеряна; прокси оставлен включённым для защиты от утечки: ${error}`;
   try {
-    await applyProxy(state.socksPort);
+    const { proxyMode } = await loadAll();
+    if (proxyMode === "system") await applyChromeSystemProxy();
+    else await applyBrowserProxy(state.socksPort);
   } catch (proxyError) {
     detail += `; не удалось подтвердить защиту прокси: ${proxyError?.message || proxyError}`;
   }
@@ -273,7 +324,7 @@ function startSyncTimer() {
   if (syncTimer) return;
   syncTimer = setInterval(() => {
     syncGlobalState().catch((e) => console.error("Не удалось синхронизировать подключение:", e));
-  }, 3000);
+  }, 1000);
 }
 
 async function syncGlobalState(res) {
@@ -290,16 +341,47 @@ async function syncGlobalState(res) {
   const connected = clientConnected && !!res.port;
   const { state = {} } = await chrome.storage.local.get("state");
   const server = res.server || null;
+  let sharedProxyMode;
+  try {
+    sharedProxyMode = await syncSharedProxyMode();
+  } catch (error) {
+    console.warn("Не удалось синхронизировать системный прокси с tray:", error);
+    const stored = await loadAll();
+    sharedProxyMode = stored.proxyMode;
+  }
 
   if (connected) {
-    await ensureProxy(res.port);
+    if (sharedProxyMode === "system") await applyChromeSystemProxy();
+    else await ensureProxy(res.port);
     await setState({ connected: true, socksPort: res.port, server, error: null });
   } else {
-    const { privacyProtectionActive } = await chrome.storage.local.get("privacyProtectionActive");
-    if (state.connected || state.socksPort != null || privacyProtectionActive) await clearProxy();
+    if (sharedProxyMode === "system") {
+      await applyChromeSystemProxy();
+    } else {
+      const { privacyProtectionActive } = await chrome.storage.local.get("privacyProtectionActive");
+      if (state.connected || state.socksPort != null || privacyProtectionActive) {
+        await clearProxy();
+      } else {
+        const current = await chrome.proxy.settings.get({ incognito: false });
+        if (current.levelOfControl === "controlled_by_this_extension" &&
+            ["system", "fixed_servers"].includes(current.value?.mode)) {
+          await clearProxy();
+        }
+      }
+    }
     await setState({ connected: false, socksPort: null, server, error: null });
   }
   return res;
+}
+
+async function syncSharedProxyMode() {
+  const result = await callHelper("sysproxy.status", {}, 4000);
+  if (!result.ok) throw new Error(result.error || "не удалось получить состояние системного прокси");
+  const state = result.sysproxyState;
+  const managed = !!state?.enabled && Number.isInteger(state.ownerPid) && state.ownerPid > 0;
+  const mode = managed ? "system" : "browser";
+  await persistProxyMode(mode);
+  return mode;
 }
 
 // ---------- подключение ----------
@@ -386,6 +468,82 @@ async function doDisconnect() {
     error: res.ok ? null : res.error || "не удалось отключиться"
   });
   return { ok: res.ok, error: res.error || null, server: res.server || null };
+}
+
+async function setProxyMode(mode) {
+  const target = mode === "system" ? "system" : "browser";
+  const { proxyMode } = await loadAll();
+  if (proxyMode === target) return { ok: true, proxyMode: target };
+  const { state = {} } = await chrome.storage.local.get("state");
+  if (!state.connected || !state.socksPort) {
+    if (target === "browser" && proxyMode === "system") {
+      const disabled = await disableSystemProxy();
+      if (!disabled.ok) {
+        return { ok: false, error: disabled.error || "не удалось отключить системный прокси", proxyMode };
+      }
+      await chrome.proxy.settings.clear({ scope: "regular" });
+      await restoreLeakProtection();
+      await persistProxyMode(target);
+      await setState({ error: null });
+      return { ok: true, proxyMode: target };
+    }
+    return { ok: false, error: "ядро не запущено", proxyMode };
+  }
+
+  if (target === "system") {
+    try {
+      await applySystemProxy(state.socksPort);
+      await persistProxyMode(target);
+    } catch (error) {
+      const rollbackError = await restoreBrowserProxy(state.socksPort);
+      const detail = error?.message || String(error);
+      return {
+        ok: false,
+        error: rollbackError ? `${detail}; не удалось восстановить режим браузера: ${rollbackError}` : detail,
+        proxyMode
+      };
+    }
+  } else {
+    const disabled = await disableSystemProxy();
+    if (!disabled.ok) {
+      return { ok: false, error: disabled.error || "не удалось отключить системный прокси", proxyMode };
+    }
+    try {
+      await applyBrowserProxy(state.socksPort);
+      await persistProxyMode(target);
+    } catch (error) {
+      const rollbackError = await applySystemProxy(state.socksPort).then(() => null, (rollback) =>
+        rollback?.message || String(rollback)
+      );
+      const detail = error?.message || String(error);
+      return {
+        ok: false,
+        error: rollbackError ? `${detail}; не удалось восстановить системный прокси: ${rollbackError}` : detail,
+        proxyMode
+      };
+    }
+  }
+
+  await setState({ error: null });
+  return { ok: true, proxyMode: target };
+}
+
+async function persistProxyMode(mode) {
+  if ((await loadAll()).proxyMode === mode) return;
+  await mutate(["proxyMode"], async (data) => {
+    if (data.proxyMode !== mode) data.proxyMode = mode;
+  });
+}
+
+async function restoreBrowserProxy(port) {
+  try {
+    const disabled = await disableSystemProxy();
+    if (!disabled.ok) throw new Error(disabled.error || "не удалось отключить системный прокси");
+    await applyBrowserProxy(port);
+    return null;
+  } catch (error) {
+    return error?.message || String(error);
+  }
 }
 
 async function autoConnect() {
@@ -880,6 +1038,13 @@ async function handleMessage(req) {
       return doConnect({ config: req.config, link: req.link, server: req.server, ref: req.ref });
     case "disconnect":
       return doDisconnect();
+    case "setProxyMode":
+      return setProxyMode(req.proxyMode);
+    case "systemProxyStatus": {
+      const mode = await syncSharedProxyMode();
+      startSyncTimer();
+      return { ok: true, proxyMode: mode };
+    }
     case "helperStatus": {
       const res = await callHelper("status", {}, 4000);
       await syncGlobalState(res);
@@ -952,6 +1117,7 @@ async function handleMessage(req) {
 
 async function startupRoutine() {
   await migrate();
+  await queueTrayCatalogSync();
   await reportExtensionVersion();
   const status = await syncGlobalState(); // общий helper мог остаться подключённым
   if (status.ok) startSyncTimer();
@@ -969,12 +1135,56 @@ async function reportExtensionVersion() {
   if (!res.ok) console.warn("Не удалось сообщить helper версию расширения:", res.error);
 }
 
+function queueTrayCatalogSync() {
+  trayCatalogSyncQueue = trayCatalogSyncQueue
+    .catch(() => {})
+    .then(syncTrayCatalogSnapshot);
+  return trayCatalogSyncQueue;
+}
+
+async function syncTrayCatalogSnapshot() {
+  const profile = await mutate(["trayProfileId"], (data) => {
+    if (!data.trayProfileId) data.trayProfileId = crypto.randomUUID();
+    return data.trayProfileId;
+  });
+  const data = await loadAll();
+  const servers = [
+    ...data.subs.flatMap((sub) =>
+      (sub.servers || []).map((server) => ({ server, source: sub.id })
+      )),
+    ...data.manual.map((server) => ({ server, source: "manual" }))
+  ].map(({ server, source }) => ({
+    key: serverKey(server),
+    looseKey: looseKey(server),
+    source,
+    name: server.name,
+    kind: server.kind === "config" ? "config" : "link",
+    raw: server.raw || "",
+    config: server.config || null,
+    core: data.settings.core,
+    metadata: serverMetadata(server),
+    speedTestMB: data.settings.speedTestMB,
+    speedTimeoutSeconds: data.settings.speedTimeoutSeconds,
+    speedTestWorkers: data.settings.speedTestWorkers
+  }));
+  const browser = navigator.userAgentData?.brands?.map((brand) => brand.brand).join(", ") ||
+    navigator.userAgent;
+  const result = await callHelper("trayCatalog.sync", {
+    profile: { profileId: profile, browser, servers }
+  }, 20000);
+  if (!result.ok) {
+    console.warn("Не удалось синхронизировать каталог tray:", result.error);
+  }
+}
+
 chrome.runtime.onStartup.addListener(() => {
   startupRoutine().catch((e) => console.error("startup:", e));
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  migrate().catch(() => {});
+  migrate()
+    .then(() => queueTrayCatalogSync())
+    .catch((error) => console.error("Не удалось подготовить профиль tray:", error));
   ensureAlarm();
   reportExtensionVersion().catch((e) => console.error("extension version:", e));
 });
@@ -985,14 +1195,27 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 // Включили автообновление или сократили интервал — проверяем сразу.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.settings) return;
-  const o = sanitizeSettings(changes.settings.oldValue);
-  const n = sanitizeSettings(changes.settings.newValue);
-  if (n.autoUpdate && (!o.autoUpdate || n.intervalHours < o.intervalHours)) {
-    autoUpdateTick().catch(() => {});
+  if (area !== "local") return;
+  if (["subs", "manual", "settings"].some((key) => changes[key])) {
+    queueTrayCatalogSync().catch((error) =>
+      console.error("Не удалось обновить tray-каталог:", error)
+    );
+  }
+  if (changes.settings) {
+    const o = sanitizeSettings(changes.settings.oldValue);
+    const n = sanitizeSettings(changes.settings.newValue);
+    if (n.autoUpdate && (!o.autoUpdate || n.intervalHours < o.intervalHours)) {
+      autoUpdateTick().catch(() => {});
+    }
   }
 });
 
 // Будильники Chrome не обязаны переживать перезапуск браузера — проверяем при каждом пробуждении.
 ensureAlarm();
 migrate().catch(() => {});
+
+chrome.runtime.onSuspend.addListener(() => {
+  doDisconnect().catch((error) =>
+    console.error("Не удалось очистить прокси при suspend:", error)
+  );
+});

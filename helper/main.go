@@ -21,12 +21,17 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
+
+	"github.com/evangelion3131/vless-extension/helper/sysproxy"
+	"github.com/evangelion3131/vless-extension/helper/traycatalog"
 )
 
 type request struct {
@@ -46,6 +51,9 @@ type request struct {
 	ThemeName           string          `json:"themeName,omitempty"`
 	ThemeMode           string          `json:"themeMode,omitempty"`
 	Language            string          `json:"language,omitempty"`
+	Host                string          `json:"host,omitempty"`
+	Port                int             `json:"port,omitempty"`
+	Profile             json.RawMessage `json:"profile,omitempty"`
 }
 
 type serverMetadata struct {
@@ -61,22 +69,25 @@ type serverMetadata struct {
 }
 
 type response struct {
-	ID              int             `json:"id"`
-	ProtocolVersion int             `json:"protocolVersion,omitempty"`
-	OK              bool            `json:"ok"`
-	Version         string          `json:"version,omitempty"`
-	Port            int             `json:"port,omitempty"`
-	Error           string          `json:"error,omitempty"`
-	State           string          `json:"state,omitempty"`
-	ClientConnected bool            `json:"clientConnected"`
-	Server          *serverMetadata `json:"server,omitempty"`
-	Body            string          `json:"body,omitempty"` // тело ответа подписки (fetchSub)
-	Headers         http.Header     `json:"headers,omitempty"`
-	MS              int             `json:"ms,omitempty"` // задержка через туннель, мс (latency)
-	SpeedMbps       float64         `json:"speedMbps,omitempty"`
-	SpeedStatus     string          `json:"speedStatus,omitempty"`
-	SpeedCategory   string          `json:"speedCategory,omitempty"`
-	SpeedReason     string          `json:"speedReason,omitempty"`
+	ID              int                  `json:"id"`
+	ProtocolVersion int                  `json:"protocolVersion,omitempty"`
+	OK              bool                 `json:"ok"`
+	Version         string               `json:"version,omitempty"`
+	Port            int                  `json:"port,omitempty"`
+	Error           string               `json:"error,omitempty"`
+	State           string               `json:"state,omitempty"`
+	ClientConnected bool                 `json:"clientConnected"`
+	Server          *serverMetadata      `json:"server,omitempty"`
+	Body            string               `json:"body,omitempty"` // тело ответа подписки (fetchSub)
+	Headers         http.Header          `json:"headers,omitempty"`
+	MS              int                  `json:"ms,omitempty"` // задержка через туннель, мс (latency)
+	SpeedMbps       float64              `json:"speedMbps,omitempty"`
+	SpeedStatus     string               `json:"speedStatus,omitempty"`
+	SpeedCategory   string               `json:"speedCategory,omitempty"`
+	SpeedReason     string               `json:"speedReason,omitempty"`
+	ErrorCode       string               `json:"errorCode,omitempty"`
+	SysproxyState   *sysproxy.State      `json:"sysproxyState,omitempty"`
+	CatalogServers  []traycatalog.Server `json:"catalogServers,omitempty"`
 }
 
 var appVersion = "dev"
@@ -110,6 +121,23 @@ func main() {
 	if err := cleanupOldExecutable(); err != nil {
 		fmt.Fprintln(os.Stderr, "cleanup previous helper binary:", err)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "-sysproxy-disable" {
+		dir, err := workDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		manager, err := sysproxy.New(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := manager.Disable(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "-stop" {
 		client := &http.Client{Timeout: 2 * time.Second}
 		req, err := http.NewRequest(http.MethodPost, "http://"+workerAddress+"/shutdown", nil)
@@ -134,6 +162,11 @@ func main() {
 		}
 		return
 	}
+	if dir, err := workDir(); err == nil {
+		if err := sysproxy.Recover(dir); err != nil {
+			fmt.Fprintln(os.Stderr, "recover stale system proxy:", err)
+		}
+	}
 	clientID, err := newClientID()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -143,12 +176,24 @@ func main() {
 	var localCoreUsed atomic.Bool
 	var requests sync.WaitGroup
 	connectionContext, cancelConnection := context.WithCancel(context.Background())
+	if dir, dirErr := workDir(); dirErr == nil {
+		go watchShutdownLatch(connectionContext, filepath.Join(dir, "shutdown-latch"), 500*time.Millisecond, func() {
+			if usingDaemon.Load() {
+				_, _ = callDaemon(context.Background(), request{Cmd: "release", ClientID: clientID})
+			}
+			if localCoreUsed.Load() {
+				handleContext(context.Background(), request{Cmd: "release", ClientID: clientID})
+			}
+			cleanupSystemProxy()
+		})
+	}
 	for {
 		req, err := readMessage(os.Stdin)
 		if err != nil {
 			if err == io.EOF {
 				cancelConnection()
 				requests.Wait()
+				cleanupSystemProxy()
 				if usingDaemon.Load() {
 					_, _ = callDaemon(context.Background(), request{Cmd: "release", ClientID: clientID})
 				}
@@ -160,6 +205,12 @@ func main() {
 			continue
 		}
 		req.ClientID = clientID
+		if req.Cmd == "start" || req.Cmd == "sysproxy.enable" {
+			if latchErr := checkShutdownLatch(); latchErr != nil {
+				writeMessage(os.Stdout, response{ID: req.ID, OK: false, Error: latchErr.Error(), ProtocolVersion: 1})
+				continue
+			}
+		}
 		if isLongRunningCommand(req.Cmd) {
 			requests.Add(1)
 			go func(req request) {
@@ -177,14 +228,54 @@ func main() {
 			}(req)
 			continue
 		}
-		resp, ok := callDaemon(connectionContext, req)
-		if ok {
-			usingDaemon.Store(true)
-		} else {
+		var resp response
+		var ok bool
+		if strings.HasPrefix(req.Cmd, "sysproxy.") || strings.HasPrefix(req.Cmd, "trayCatalog.") {
 			resp = handleContext(connectionContext, req)
+		} else {
+			resp, ok = callDaemon(connectionContext, req)
+			if ok {
+				usingDaemon.Store(true)
+			} else {
+				resp = handleContext(connectionContext, req)
+			}
+		}
+		if (req.Cmd == "stop" || req.Cmd == "release") && resp.OK {
+			cleanupSystemProxy()
 		}
 		writeMessage(os.Stdout, resp)
 	}
+}
+
+func watchShutdownLatch(ctx context.Context, path string, interval time.Duration, onShutdown func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
+			onShutdown()
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func checkShutdownLatch() error {
+	dir, err := workDir()
+	if err != nil {
+		return fmt.Errorf("cannot verify KitsuRay shutdown state: %w", err)
+	}
+	_, err = os.Stat(filepath.Join(dir, "shutdown-latch"))
+	if err == nil {
+		return fmt.Errorf("KitsuRay was exited from the tray; start the tray app before connecting")
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot verify KitsuRay shutdown state: %w", err)
+	}
+	return nil
 }
 
 func isLongRunningCommand(cmd string) bool {
@@ -283,23 +374,142 @@ func runDaemon() error {
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	mux.HandleFunc("/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		host, _, addressErr := net.SplitHostPort(r.RemoteAddr)
+		if r.Method != http.MethodPost || addressErr != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
-		go func() { _ = server.Shutdown(context.Background()) }()
+		go func() {
+			stopAllCoreSessions()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = server.Shutdown(ctx)
+		}()
 	})
-	return server.Serve(listener)
+	shutdownSignals := make(chan os.Signal, 1)
+	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(shutdownSignals)
+	go func() {
+		<-shutdownSignals
+		stopAllCoreSessions()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+	}()
+	err = server.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func stopAllCoreSessions() {
+	cancelAllSpeedTests()
+	handleMu.Lock()
+	defer handleMu.Unlock()
+	for clientID, session := range coreSessions {
+		session.stopCore()
+		delete(coreSessions, clientID)
+	}
 }
 
 func handle(req request) response {
 	return handleContext(context.Background(), req)
 }
 
+func handleSysproxyRequest(req request) response {
+	dir, err := workDir()
+	if err != nil {
+		return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "data_directory_unavailable"}
+	}
+	manager, err := sysproxy.New(dir)
+	if err != nil {
+		return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "unsupported_platform"}
+	}
+	switch req.Cmd {
+	case "sysproxy.enable":
+		host := req.Host
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		if err := sysproxy.EnableAnyOwner(dir, host, req.Port); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "permission_or_command_failed"}
+		}
+		state, err := manager.Status()
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "status_failed"}
+		}
+		return response{ID: req.ID, OK: true, SysproxyState: &state}
+	case "sysproxy.disable":
+		if err := sysproxy.DisableAnyOwner(dir); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "permission_or_command_failed"}
+		}
+		state, err := manager.Status()
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "status_failed"}
+		}
+		return response{ID: req.ID, OK: true, SysproxyState: &state}
+	case "sysproxy.status":
+		state, err := manager.Status()
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "status_failed"}
+		}
+		return response{ID: req.ID, OK: true, SysproxyState: &state}
+	default:
+		return response{ID: req.ID, OK: false, Error: "unknown sysproxy command", ErrorCode: "unknown_command"}
+	}
+}
+
+func cleanupSystemProxy() {
+	dir, err := workDir()
+	if err != nil {
+		return
+	}
+	manager, err := sysproxy.New(dir)
+	if err != nil {
+		return
+	}
+	_ = manager.Disable()
+}
+
 func handleContext(ctx context.Context, req request) (result response) {
 	defer func() {
 		result.ProtocolVersion = 1
 	}()
+	if req.Cmd == "start" || req.Cmd == "sysproxy.enable" {
+		if err := checkShutdownLatch(); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error()}
+		}
+	}
 	switch req.Cmd {
 	case "version":
 		return response{ID: req.ID, OK: true, Version: appVersion}
+	case "sysproxy.enable", "sysproxy.disable", "sysproxy.status":
+		return handleSysproxyRequest(req)
+	case "trayCatalog.sync":
+		dir, err := workDir()
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "data_directory_unavailable"}
+		}
+		var profile traycatalog.Snapshot
+		if err := json.Unmarshal(req.Profile, &profile); err != nil {
+			return response{ID: req.ID, OK: false, Error: "invalid profile catalog: " + err.Error(), ErrorCode: "invalid_catalog"}
+		}
+		if err := traycatalog.Sync(dir, profile); err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "catalog_sync_failed"}
+		}
+		return response{ID: req.ID, OK: true}
+	case "trayCatalog.list":
+		dir, err := workDir()
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "data_directory_unavailable"}
+		}
+		servers, err := traycatalog.Servers(dir)
+		if err != nil {
+			return response{ID: req.ID, OK: false, Error: err.Error(), ErrorCode: "catalog_load_failed"}
+		}
+		return response{ID: req.ID, OK: true, CatalogServers: servers}
 	case "start", "stop", "status", "release":
 		handleMu.Lock()
 		defer handleMu.Unlock()

@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -265,6 +266,41 @@ func TestLongRunningCommandsAreDispatchedAsynchronously(t *testing.T) {
 	}
 	if isLongRunningCommand("status") {
 		t.Fatal("status should remain synchronous")
+	}
+}
+
+func TestStopAllCoreSessionsClearsEveryClient(t *testing.T) {
+	handleMu.Lock()
+	previous := coreSessions
+	coreSessions = map[string]*coreSession{
+		"first":  {},
+		"second": {},
+	}
+	handleMu.Unlock()
+	t.Cleanup(func() {
+		handleMu.Lock()
+		coreSessions = previous
+		handleMu.Unlock()
+	})
+	stopAllCoreSessions()
+	handleMu.Lock()
+	defer handleMu.Unlock()
+	if len(coreSessions) != 0 {
+		t.Fatalf("remaining core sessions after shutdown: %d", len(coreSessions))
+	}
+}
+
+func TestShutdownLatchBlocksNewCoreSessions(t *testing.T) {
+	oldDataDir := workerDataDir
+	dataDir := t.TempDir()
+	workerDataDir = dataDir
+	t.Cleanup(func() { workerDataDir = oldDataDir })
+	if err := os.WriteFile(filepath.Join(dataDir, "shutdown-latch"), []byte("test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := handleContext(context.Background(), request{ID: 1, Cmd: "start"})
+	if result.OK || !strings.Contains(result.Error, "start the tray app") {
+		t.Fatalf("start response with shutdown latch = %+v", result)
 	}
 }
 

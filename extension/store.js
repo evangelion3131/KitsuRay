@@ -8,6 +8,7 @@
 //   favorites  [serverKey]
 //   settings   см. DEFAULT_SETTINGS
 //   ui         { expanded: { [id]: bool } }
+//   proxyMode  "browser" | "system"  — режим прокси для Chrome и ОС
 //   state, lastConnected           — пишет background.js
 //
 // Все «прочитал → изменил → записал» идут через mutate(): Web Locks общие для
@@ -30,12 +31,17 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const INTERVALS = [1, 2, 4, 6, 12, 24];
+export const DEFAULT_PROXY_MODE = "browser";
 const SUPPORTED_LANGUAGES = new Set(["en", "ru", "zh_CN", "tr", "es", "pt_BR", "vi", "id", "de"]);
 const SPEED_TEST_SIZES_MB = [1, 5, 10, 50];
 const SPEED_TIMEOUT_OPTIONS_SECONDS = [1, 2, 3, 5, 10, 15, 20];
 const SPEED_TEST_WORKER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8];
 
-const KEYS = ["subs", "manual", "selected", "favorites", "settings", "ui"];
+const KEYS = ["subs", "manual", "selected", "favorites", "settings", "ui", "proxyMode", "trayProfileId"];
+
+export function normalizeProxyMode(value) {
+  return value === "system" ? "system" : "browser";
+}
 
 export function sanitizeSettings(s) {
   const out = { ...DEFAULT_SETTINGS, bypassHosts: [] };
@@ -95,7 +101,9 @@ export async function loadAll() {
     selected: d.selected || null,
     favorites: d.favorites || [],
     settings: sanitizeSettings(d.settings),
-    ui: { ...ui, expanded: ui.expanded || {} }
+    ui: { ...ui, expanded: ui.expanded || {} },
+    proxyMode: normalizeProxyMode(d.proxyMode),
+    trayProfileId: typeof d.trayProfileId === "string" ? d.trayProfileId : ""
   };
 }
 
