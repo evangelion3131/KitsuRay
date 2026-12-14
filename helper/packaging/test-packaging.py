@@ -55,6 +55,17 @@ if "update_url" in manifest:
     fail("extension must not use CRX-based browser updates")
 if "privacy" not in manifest["permissions"]:
     fail("extension is missing the Chrome privacy permission")
+if "activeTab" not in manifest["permissions"] or "scripting" not in manifest["permissions"]:
+    fail("extension action must be able to inject the panel into the active tab")
+if "default_popup" in manifest.get("action", {}):
+    fail("extension action must open the in-page panel instead of a browser popup")
+web_resources = manifest.get("web_accessible_resources", [])
+if not any(
+    {"popup.html", "assets/*", "themes/*"}.issubset(resource.get("resources", [])) and
+    "<all_urls>" in resource.get("matches", [])
+    for resource in web_resources
+):
+    fail("the embedded popup and its assets must be available to the active page")
 if set(manifest.get("host_permissions", [])) != {"https://api.ipify.org/*"}:
     fail("extension must request only the IP-check API host permission")
 if manifest.get("optional_host_permissions", []):
@@ -94,8 +105,18 @@ if 'const HOST_NAME = "com.kitsuray.helper"' not in background_source or \
 popup_html = (ROOT / "extension/popup.html").read_text()
 popup_js = (ROOT / "extension/popup.js").read_text()
 popup_entry = (ROOT / "extension/popup-entry.jsx").read_text()
+panel_source = (ROOT / "extension/panel-content.js").read_text()
+background_source = (ROOT / "extension/background.js").read_text()
 if 'src="popup-entry.jsx"' not in popup_html or 'from "glisse"' not in popup_entry:
     fail("popup must load its local React and Glisse entry")
+if 'chrome.action.onClicked.addListener' not in background_source or \
+        'files: ["panel-content.js"]' not in background_source:
+    fail("the toolbar action must inject the in-page panel")
+if 'id="panelMinimizeBtn"' not in popup_html or 'id="panelCloseBtn"' not in popup_html or \
+        "kitsuray-inline-panel" not in panel_source or "backdrop-filter: blur" not in panel_source:
+    fail("the embedded panel must support minimize, close and native page blur")
+if '"panel-content.js"' not in (ROOT / "scripts/build-extension.mjs").read_text():
+    fail("the panel content script must be included in the built extension")
 if "data-glisse-backdrop" not in popup_html or "createElement(Glass" not in popup_entry:
     fail("popup glass surface must use the marked hero backdrop")
 if "shortcut-hint" not in popup_html or "Alt+Shift+V" not in popup_html:
